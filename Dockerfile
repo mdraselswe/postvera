@@ -5,13 +5,13 @@
 # Migrate before first start: docker run --env-file .env.production postvera pnpm db:migrate
 FROM node:26-alpine AS deps
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g pnpm@12.18.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM node:26-alpine AS build
 WORKDIR /app
-RUN corepack enable
+RUN npm install -g pnpm@12.18.0
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Build without secrets; real env is injected at run time.
@@ -21,7 +21,7 @@ RUN pnpm build
 FROM node:26-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
-RUN corepack enable && addgroup -S postvera && adduser -S postvera -G postvera
+RUN npm install -g pnpm@12.18.0 && addgroup -S postvera && adduser -S postvera -G postvera
 COPY --from=build --chown=postvera:postvera /app ./
 USER postvera
 EXPOSE 3000
