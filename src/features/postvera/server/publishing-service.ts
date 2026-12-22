@@ -8,6 +8,9 @@ import type {
   PublicationRecord,
 } from "@/domain/postvera/types";
 import { FakeConnector } from "@/infrastructure/connectors/fake";
+import { MetaConnector } from "@/infrastructure/connectors/meta";
+import { TikTokConnector } from "@/infrastructure/connectors/tiktok";
+import { loadCredential } from "./connection-service";
 import type { SocialConnector } from "@/infrastructure/connectors/types";
 import { audit, id, notify, nowIso } from "./service";
 
@@ -53,8 +56,7 @@ export async function processPublication(
   state: PostveraState,
   actor: ActorContext,
   publicationId: string,
-  connectorFor: (publication: PublicationRecord) => SocialConnector = (publication) =>
-    new FakeConnector(publication.platform),
+  connectorFor?: (publication: PublicationRecord) => SocialConnector,
   now = new Date(),
 ) {
   const publication = state.publications.find((item) => item.id === publicationId);
@@ -88,6 +90,16 @@ export async function processPublication(
     return publication;
   }
 
+  const connection = state.connections.find((item) => item.id === publication.socialConnectionId);
+  const credential =
+    connection && connection.mode !== "fake" ? await loadCredential(actor, connection.id) : null;
+  const connector =
+    connectorFor?.(publication) ??
+    (connection?.mode === "meta"
+      ? new MetaConnector(publication.platform, connection.externalAccountId)
+      : connection?.mode === "tiktok_inbox" || connection?.mode === "tiktok_direct"
+        ? new TikTokConnector(connection.externalAccountId, connection.mode)
+        : new FakeConnector(publication.platform));
   const variant = state.variants.find((item) => item.id === publication.variantId);
   if (!variant) throw new PostveraError("not_found", "Variant not found", 404);
   publication.status = "publishing";
@@ -107,7 +119,6 @@ export async function processPublication(
   };
   state.attempts.unshift(attempt);
 
-  const connector = connectorFor(publication);
   const outcome = await connector.publish({
     workspaceId: publication.workspaceId,
     publicationId: publication.id,
@@ -131,6 +142,7 @@ export async function processPublication(
         : [];
     }),
     options: variant.options,
+    credential,
   });
 
   attempt.finishedAt = nowIso();

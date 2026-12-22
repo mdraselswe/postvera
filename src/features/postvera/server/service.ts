@@ -396,6 +396,21 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       finishedAt: row.finishedAt ? iso(row.finishedAt) : null,
     }));
   }
+  if (workspaceIds.length > 0) {
+    const connections = await db
+      .select()
+      .from(schema.postveraSocialConnections)
+      .where(inArray(schema.postveraSocialConnections.workspaceId, workspaceIds));
+    state.connections = connections.map((row) => ({
+      ...row,
+      platform: row.platform as PostveraState["connections"][number]["platform"],
+      status: row.status as PostveraState["connections"][number]["status"],
+      mode: row.mode as PostveraState["connections"][number]["mode"],
+      tokenExpiresAt: row.tokenExpiresAt ? iso(row.tokenExpiresAt) : null,
+      lastHealthCheckAt: row.lastHealthCheckAt ? iso(row.lastHealthCheckAt) : null,
+      createdAt: iso(row.createdAt),
+    }));
+  }
   const [limits] = await db
     .select()
     .from(schema.postveraPlanLimits)
@@ -646,6 +661,19 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
             finishedAt: attempt.finishedAt ? new Date(attempt.finishedAt) : null,
           },
         });
+    }
+    for (const connection of scoped.connections) {
+      const values = {
+        ...connection,
+        tokenExpiresAt: connection.tokenExpiresAt ? new Date(connection.tokenExpiresAt) : null,
+        lastHealthCheckAt: connection.lastHealthCheckAt ? new Date(connection.lastHealthCheckAt) : null,
+        createdAt: new Date(connection.createdAt),
+        updatedAt: new Date(),
+      };
+      await tx
+        .insert(schema.postveraSocialConnections)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraSocialConnections.id, set: values });
     }
     for (const log of scoped.auditLogs.slice(0, 200)) {
       await tx

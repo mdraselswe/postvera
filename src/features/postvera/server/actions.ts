@@ -21,6 +21,12 @@ import {
 } from "./schedule-service";
 import { cancelPublication, processDuePublications, retryPublication } from "./publishing-service";
 import {
+  disconnectConnection,
+  loadCredential,
+  storeCredential,
+  upsertConnection,
+} from "./connection-service";
+import {
   createWorkspace,
   inviteMember,
   loadState,
@@ -187,6 +193,13 @@ export const actionSchema = z.discriminatedUnion("type", [
     type: z.literal("publication.retry"),
     publicationId: z.string().min(1),
   }),
+  z.object({ type: z.literal("social.disconnect"), connectionId: z.string().min(1) }),
+  z.object({ type: z.literal("social.health"), connectionId: z.string().min(1) }),
+  z.object({
+    type: z.literal("social.demo_connect"),
+    workspaceId: z.string().min(1),
+    platform: z.enum(["facebook", "instagram", "tiktok"]),
+  }),
   z.object({
     type: z.literal("publication.cancel"),
     publicationId: z.string().min(1),
@@ -301,6 +314,31 @@ export async function runAction(actor: ActorContext, raw: unknown) {
     case "publication.retry":
       result = await retryPublication(state, actor, action.publicationId);
       break;
+    case "social.disconnect":
+      result = await disconnectConnection(state, actor, action.connectionId);
+      break;
+    case "social.health": {
+      const connection = state.connections.find((item) => item.id === action.connectionId);
+      if (!connection) throw new PostveraError("not_found", "Connection not found", 404);
+      const credential = await loadCredential(actor, connection.id);
+      connection.lastHealthCheckAt = new Date().toISOString();
+      connection.status = connection.mode === "fake" || credential ? "connected" : "needs_reconnect";
+      result = connection;
+      break;
+    }
+    case "social.demo_connect": {
+      if (!actor.demo) throw new PostveraError("forbidden", "Demo connect is local only", 403);
+      const connection = upsertConnection(state, actor, {
+        workspaceId: action.workspaceId,
+        platform: action.platform,
+        externalAccountId: `demo-${action.platform}-${action.workspaceId}`,
+        displayName: `Demo ${action.platform}`,
+        mode: "fake",
+      });
+      await storeCredential(actor, connection.id, action.workspaceId, "demo-token-not-real");
+      result = connection;
+      break;
+    }
     case "publication.cancel":
       result = cancelPublication(state, actor, action.publicationId);
       break;

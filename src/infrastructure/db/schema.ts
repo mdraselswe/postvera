@@ -523,3 +523,77 @@ export const postveraPublicationAttempts = pgTable(
     index("attempt_workspace_idx").on(table.workspaceId),
   ],
 );
+
+// --- Phase 5/6: social connections and encrypted credentials ---
+export const postveraSocialConnections = pgTable(
+  "postvera_social_connections",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => postveraWorkspaces.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    externalAccountId: text("external_account_id").notNull(),
+    displayName: text("display_name").notNull(),
+    username: text("username"),
+    avatarUrl: text("avatar_url"),
+    status: text("status").notNull().default("connected"),
+    scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+    tokenExpiresAt: ts("token_expires_at"),
+    lastHealthCheckAt: ts("last_health_check_at"),
+    mode: text("mode").notNull().default("fake"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("connection_workspace_platform_account_unique").on(
+      table.workspaceId,
+      table.platform,
+      table.externalAccountId,
+    ),
+    index("connection_workspace_idx").on(table.workspaceId),
+  ],
+);
+
+export const postveraSocialCredentials = pgTable("postvera_social_credentials", {
+  connectionId: text("connection_id")
+    .primaryKey()
+    .references(() => postveraSocialConnections.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id").notNull(),
+  encryptedAccessToken: text("encrypted_access_token").notNull(),
+  encryptedRefreshToken: text("encrypted_refresh_token"),
+  encryptionKeyVersion: integer("encryption_key_version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const postveraOauthStates = pgTable(
+  "postvera_oauth_states",
+  {
+    id: text("id").primaryKey(),
+    stateHash: text("state_hash").notNull().unique(),
+    organizationId: text("organization_id").notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
+    platform: text("platform").notNull(),
+    redirectTo: text("redirect_to"),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("oauth_state_expiry_idx").on(table.expiresAt)],
+);
+
+export const postveraConnectionEvents = pgTable(
+  "postvera_connection_events",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    connectionId: text("connection_id"),
+    platform: text("platform").notNull(),
+    event: text("event").notNull(),
+    detail: text("detail").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (table) => [index("connection_event_workspace_idx").on(table.workspaceId)],
+);

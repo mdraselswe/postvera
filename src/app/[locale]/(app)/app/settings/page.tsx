@@ -1,5 +1,5 @@
-import { SettingsFoundation } from "@/features/agency-home";
+import { SettingsDashboard } from "@/features/postvera";
 
 export default function Page() {
-  return <SettingsFoundation />;
+  return <SettingsDashboard />;
 }
