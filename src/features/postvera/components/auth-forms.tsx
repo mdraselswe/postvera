@@ -75,6 +75,9 @@ export function SignUpForm() {
             name: String(form.get("name")),
             email: String(form.get("email")),
             password: String(form.get("password")),
+            // Verification email lands on onboarding (create agency /
+            // business organization), not the empty dashboard.
+            callbackURL: `${window.location.origin}${localeHref(locale, "/auth/onboarding")}`,
           });
           setBusy(false);
           if (result.error) toast.error(result.error.message ?? t("app.auth.signUpFailed"));
@@ -126,7 +129,14 @@ export function OnboardingForm() {
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-|-$/g, "");
-          const created = await authClient.organization.create({ name, slug });
+          // Reuse an organization from a partial earlier attempt (org
+          // created, onboard step failed) instead of dying on a slug
+          // conflict when the user retries onboarding.
+          const existing = await authClient.organization.list();
+          const reusable = existing.data?.[0];
+          const created = reusable
+            ? { data: reusable, error: null }
+            : await authClient.organization.create({ name, slug });
           if (created.error || !created.data) {
             setBusy(false);
             toast.error(created.error?.message ?? t("app.auth.orgFailed"));

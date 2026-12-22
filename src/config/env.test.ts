@@ -29,6 +29,39 @@ describe("Postvera environment schema", () => {
   });
 });
 
+const productionEnv = (extra: Record<string, string> = {}) =>
+  serverSchema.parse({
+    APP_ENV: "production",
+    DATABASE_URL: "postgres://example.invalid/postvera",
+    BETTER_AUTH_SECRET: "x".repeat(32),
+    BETTER_AUTH_URL: "https://postvera.example.com",
+    TOKEN_ENCRYPTION_KEY: "y".repeat(32),
+    EMAIL_FROM: "Postvera <noreply@mail.example.com>",
+    RESEND_API_KEY: "re_test_1234567890",
+    ...extra,
+  });
+
+describe("optional social integrations", () => {
+  it("redirect URIs alone (deploy config, no credentials yet) do not fail production", () => {
+    // Regression: render.yaml always sets META/TIKTOK_REDIRECT_URI while
+    // the credentials stay blank until app review; the gate threw and
+    // every signed-in user got a generic load error.
+    const env = productionEnv({
+      META_REDIRECT_URI: "https://postvera.example.com/api/postvera/oauth/meta/callback",
+      TIKTOK_REDIRECT_URI: "https://postvera.example.com/api/postvera/oauth/tiktok/callback",
+    });
+    expect(() => assertProductionEnv(env)).not.toThrow();
+    expect(integrationStatus(env).meta).toBe(false);
+    expect(integrationStatus(env).tiktok).toBe(false);
+  });
+
+  it("a credential without the rest of its group still fails closed", () => {
+    const env = productionEnv({ META_APP_ID: "123" });
+    expect(() => assertProductionEnv(env)).toThrow(/META_APP_SECRET/);
+    expect(() => assertProductionEnv(env)).toThrow(/META_REDIRECT_URI/);
+  });
+});
+
 describe("demo mode safety", () => {
   it("rejects demo mode in production", () => {
     const env = serverSchema.parse({ APP_ENV: "production", POSTVERA_DEMO_MODE: "true" });

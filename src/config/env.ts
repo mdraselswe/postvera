@@ -153,16 +153,28 @@ export function assertProductionEnv(env: ServerEnv): void {
   }
   if (env.APP_ENV === "local") return;
   const missing: string[] = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
-  const groups: (keyof ServerEnv)[][] = [
-    ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"],
-    ["S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_BUCKET"],
-    ["EMAIL_FROM", "RESEND_API_KEY"],
-    ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"],
-    ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],
+  // All-or-nothing groups. `inert` keys are safe to ship ahead of the
+  // integration (deploy config always sets the OAuth redirect URIs so
+  // they are ready when credentials arrive): an inert key alone means
+  // "not configured yet", never a boot failure. Once a credential is
+  // present the whole group is required.
+  const groups: { keys: (keyof ServerEnv)[]; inert?: (keyof ServerEnv)[] }[] = [
+    { keys: ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] },
+    { keys: ["S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_BUCKET"] },
+    { keys: ["EMAIL_FROM", "RESEND_API_KEY"] },
+    {
+      keys: ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"],
+      inert: ["META_REDIRECT_URI"],
+    },
+    {
+      keys: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],
+      inert: ["TIKTOK_REDIRECT_URI"],
+    },
   ];
   for (const group of groups) {
-    if (group.some((key) => env[key])) {
-      missing.push(...group.filter((key) => !env[key]));
+    const started = group.keys.some((key) => env[key] && !group.inert?.includes(key));
+    if (started) {
+      missing.push(...group.keys.filter((key) => !env[key]));
     }
   }
   if (missing.length > 0) {

@@ -111,7 +111,7 @@ export const en = {
   "app.empty.media": "No media here yet.",
   "app.demo": "Local demo mode — sample data only, no real clients or tokens",
   "app.loading": "Loading Postvera…",
-  "app.error": "Could not load Postvera. Check local setup and retry.",
+  "app.error": "Could not load Postvera. Please try again in a moment.",
   "app.retry": "Retry",
   "app.actor": "Viewing as",
   "app.workspaces": "Workspaces",

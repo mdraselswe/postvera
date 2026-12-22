@@ -656,6 +656,21 @@ export async function getStateForActor(actor: ActorContext) {
   if (!actor.organizationId) {
     return { actor, onboardingRequired: true, state: null, revision: null, integrations };
   }
+  if (!actor.demo) {
+    // Partial onboarding: the auth organization/membership exists but
+    // the Postvera profile + first workspace were never created (e.g.
+    // the onboard action failed after organization creation). Route
+    // back to onboarding instead of an empty, unusable dashboard.
+    const { eq } = await import("drizzle-orm");
+    const { getDb, schema } = await import("@/infrastructure/db/client");
+    const [profile] = await getDb()
+      .select({ id: schema.postveraOrganizations.id })
+      .from(schema.postveraOrganizations)
+      .where(eq(schema.postveraOrganizations.id, actor.organizationId));
+    if (!profile) {
+      return { actor, onboardingRequired: true, state: null, revision: null, integrations };
+    }
+  }
   const { state, revision } = await loadStateWithRevision(actor);
   return { actor, onboardingRequired: false, state: scopedState(state, actor), revision, integrations };
 }

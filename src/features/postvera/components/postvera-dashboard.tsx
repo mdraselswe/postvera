@@ -1,6 +1,7 @@
 "use client";
 
-import type { FormEvent, ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ export function DashboardFrame({
 }) {
   const t = useT();
   const locale = useLocale();
+  const router = useRouter();
   const {
     data,
     errorStatus,
@@ -60,6 +62,13 @@ export function DashboardFrame({
     selectedWorkspaceId,
     filteredState,
   } = usePostvera();
+  // Signed in but no organization/workspace yet: go straight to the
+  // create-organization flow instead of stranding the user on a
+  // dashboard they cannot use. The card below is the no-JS fallback.
+  const needsOnboarding = Boolean(data?.onboardingRequired);
+  useEffect(() => {
+    if (needsOnboarding) router.replace(localeHref(locale, "/auth/onboarding"));
+  }, [needsOnboarding, locale, router]);
   if (errorStatus !== null && !data) {
     return (
       <Card className="p-6">
