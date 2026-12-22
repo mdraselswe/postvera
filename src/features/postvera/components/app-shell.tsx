@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Bell,
   CalendarDays,
   ChevronsLeft,
   ChevronsRight,
@@ -15,6 +14,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -28,7 +28,10 @@ import { ROUTES } from "@/config/routes";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
-import { agencySeed } from "../seed";
+import { ALL_WORKSPACES } from "../shell-logic";
+import { GlobalSearch } from "./global-search";
+import { NotificationsBell } from "./notifications-bell";
+import { PostveraStateProvider, usePostvera } from "./postvera-state";
 
 const ICONS: Record<string, LucideIcon> = {
   [ROUTES.app]: Home,
@@ -47,26 +50,33 @@ function isActive(pathname: string, href: string): boolean {
   return clean === target || clean.startsWith(`${target}/`);
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const locale = useLocale();
   const t = useT();
+  const { data, loading, selection, setSelection, selectedWorkspaceId } = usePostvera();
   const [collapsed, setCollapsed] = useState(false);
-  const [clientId, setClientId] = useState("all");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  const state = data?.state ?? null;
+  const organizationName = state?.organizations[0]?.name ?? site.name;
+  const workspaces = state?.workspaces ?? [];
+  const workspaceQuery = selectedWorkspaceId ? `?workspace=${encodeURIComponent(selectedWorkspaceId)}` : "";
+  const newContentHref = `${localeHref(locale, ROUTES.content)}${workspaceQuery}` as Route;
 
   const nav = (mobile = false) =>
-    APP_NAV_LINKS.filter((link) => !mobile || link.href !== ROUTES.media).map((link) => {
+    APP_NAV_LINKS.map((link) => {
       const href = localeHref(locale, link.href);
       const Icon = ICONS[link.href] ?? Home;
       const active = isActive(pathname, href);
       return (
         <Link
           key={link.href}
-          href={href}
+          href={`${href}${workspaceQuery}` as Route}
           aria-current={active ? "page" : undefined}
           className={cn(
             mobile
-              ? "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold"
+              ? "flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold"
               : "flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors",
             mobile
               ? active
@@ -78,15 +88,52 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         >
           <Icon className="size-5 shrink-0" aria-hidden="true" />
-          <span className={cn(!mobile && collapsed && "lg:sr-only", !mobile && "md:max-lg:sr-only")}>
-            {mobile && link.href === ROUTES.settings ? t("app.nav.more") : t(link.label)}
+          <span
+            className={cn(
+              mobile && "w-full truncate text-center",
+              !mobile && collapsed && "lg:sr-only",
+              !mobile && "md:max-lg:sr-only",
+            )}
+          >
+            {t(link.label)}
           </span>
         </Link>
       );
     });
 
+  const switcher = (id: string, className: string) =>
+    workspaces.length === 0 ? (
+      <p className={cn("flex min-h-11 items-center px-3 text-sm font-semibold", className)}>
+        {loading ? t("app.loading") : t("app.noWorkspace")}
+      </p>
+    ) : workspaces.length === 1 ? (
+      <p id={id} className={cn("flex min-h-11 items-center truncate px-3 text-sm font-semibold", className)}>
+        {workspaces[0]?.name}
+      </p>
+    ) : (
+      <select
+        id={id}
+        aria-label={t("app.clientSwitcher")}
+        value={selection}
+        onChange={(event) => setSelection(event.target.value)}
+        className={cn("min-h-11 w-full rounded-xl border px-3 text-sm font-semibold outline-none", className)}
+      >
+        <option value={ALL_WORKSPACES}>{t("app.allClients")}</option>
+        {workspaces.map((workspace) => (
+          <option key={workspace.id} value={workspace.id}>
+            {workspace.name}
+          </option>
+        ))}
+      </select>
+    );
+
   return (
-    <div className="min-h-dvh bg-background text-foreground md:grid md:grid-cols-[5rem_1fr] lg:grid-cols-[16rem_1fr]">
+    <div
+      className={cn(
+        "min-h-dvh bg-background text-foreground md:grid md:grid-cols-[5rem_1fr]",
+        collapsed ? "lg:grid-cols-[5rem_1fr]" : "lg:grid-cols-[16rem_1fr]",
+      )}
+    >
       <aside
         className={cn(
           "sticky top-0 hidden h-dvh flex-col bg-[linear-gradient(180deg,var(--sidebar),var(--sidebar-accent))] px-3 py-5 text-sidebar-foreground md:flex",
@@ -94,7 +141,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       >
         <Link
-          href={localeHref(locale, ROUTES.app)}
+          href={`${localeHref(locale, ROUTES.app)}${workspaceQuery}` as Route}
           className="flex items-center gap-3 px-2 font-heading text-xl font-bold tracking-tight"
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-(--shadow-primary)">
@@ -116,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               "md:max-lg:sr-only",
             )}
           >
-            {t("app.agency")}
+            {t("app.organization")}
           </p>
           <p
             className={cn(
@@ -125,23 +172,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               "md:max-lg:sr-only",
             )}
           >
-            {agencySeed.name}
+            {organizationName}
           </p>
-          <label className="mt-3 block">
-            <span className="sr-only">{t("app.clientSwitcher")}</span>
-            <select
-              value={clientId}
-              onChange={(event) => setClientId(event.target.value)}
-              className="min-h-11 w-full rounded-xl border border-sidebar-border bg-sidebar px-3 text-sm font-semibold text-sidebar-foreground outline-none focus-visible:ring-3 focus-visible:ring-sidebar-ring/50"
-            >
-              <option value="all">{t("app.allClients")}</option>
-              {agencySeed.clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="mt-3">
+            {switcher(
+              "workspace-switcher",
+              "border-sidebar-border bg-sidebar text-sidebar-foreground focus-visible:ring-3 focus-visible:ring-sidebar-ring/50",
+            )}
+          </div>
         </div>
 
         <nav aria-label={t("nav.main")} className="mt-6 grid gap-1">
@@ -164,6 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="hidden justify-start text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:flex"
             onClick={() => setCollapsed((value) => !value)}
             aria-label={collapsed ? t("app.expand") : t("app.collapse")}
+            aria-expanded={!collapsed}
           >
             {collapsed ? <ChevronsRight aria-hidden="true" /> : <ChevronsLeft aria-hidden="true" />}
             <span className={cn(collapsed && "sr-only")}>{t("app.collapse")}</span>
@@ -175,7 +214,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/65">
           <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center gap-2 px-4 sm:px-6 lg:px-8">
             <Link
-              href={localeHref(locale, ROUTES.app)}
+              href={`${localeHref(locale, ROUTES.app)}${workspaceQuery}` as Route}
               className="flex items-center gap-2 font-heading text-lg font-bold tracking-tight md:hidden"
             >
               <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
@@ -183,49 +222,54 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
               {site.name}
             </Link>
-            <label className="relative hidden min-w-0 flex-1 sm:block sm:max-w-sm">
-              <span className="sr-only">{t("app.search")}</span>
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                placeholder={t("app.search")}
-                className="min-h-11 w-full rounded-xl border border-input bg-card pr-3 pl-9 text-sm shadow-(--shadow-control) outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/40"
-              />
-            </label>
-            <span className="ml-auto hidden rounded-full bg-secondary px-3 py-1 text-xs font-bold text-secondary-foreground xl:inline-flex">
-              {t("app.foundation")}
-            </span>
-            <LocaleSwitcher />
-            <ThemeToggle />
-            <Button type="button" variant="ghost" size="icon" aria-label={t("app.notifications")}>
-              <Bell aria-hidden="true" />
-            </Button>
-            <ButtonLink href={localeHref(locale, ROUTES.content)} className="hidden sm:inline-flex">
-              <Plus aria-hidden="true" />
-              {t("app.newContent")}
-            </ButtonLink>
-          </div>
-          <div className="border-t px-4 py-2 md:hidden">
-            <label>
-              <span className="sr-only">{t("app.clientSwitcher")}</span>
-              <select
-                value={clientId}
-                onChange={(event) => setClientId(event.target.value)}
-                className="min-h-11 w-full rounded-xl border border-input bg-card px-3 text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+            <div className="hidden min-w-0 flex-1 sm:block sm:max-w-sm">
+              <GlobalSearch />
+            </div>
+            {data?.actor.demo ? (
+              <span className="ml-auto hidden rounded-full bg-warning/15 px-3 py-1 text-xs font-bold text-foreground xl:inline-flex">
+                {t("app.demoShort")}
+              </span>
+            ) : null}
+            <div className="ml-auto flex items-center gap-1 sm:ml-0">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="sm:hidden"
+                aria-label={t("app.search")}
+                aria-expanded={mobileSearchOpen}
+                onClick={() => setMobileSearchOpen((value) => !value)}
               >
-                <option value="all">
-                  {t("app.allClients")} · {agencySeed.name}
-                </option>
-                {agencySeed.clients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <Search aria-hidden="true" />
+              </Button>
+              <LocaleSwitcher />
+              <ThemeToggle />
+              <NotificationsBell />
+              <ButtonLink
+                href={newContentHref}
+                size="icon"
+                className="sm:hidden"
+                aria-label={t("app.newContent")}
+              >
+                <Plus aria-hidden="true" />
+              </ButtonLink>
+              <ButtonLink href={newContentHref} className="hidden sm:inline-flex">
+                <Plus aria-hidden="true" />
+                {t("app.newContent")}
+              </ButtonLink>
+            </div>
+          </div>
+          {mobileSearchOpen ? (
+            <div className="border-t px-4 py-2 sm:hidden">
+              <GlobalSearch autoFocus />
+            </div>
+          ) : null}
+          <div className="border-t px-4 py-2 md:hidden">
+            <p className="mb-1 truncate text-xs font-semibold text-muted-foreground">{organizationName}</p>
+            {switcher(
+              "workspace-switcher-mobile",
+              "border-input bg-card focus-visible:ring-3 focus-visible:ring-ring/40",
+            )}
           </div>
         </header>
 
@@ -236,10 +280,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <nav
         aria-label={t("nav.mobile")}
-        className="fixed inset-x-3 bottom-3 z-50 grid grid-cols-6 gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur md:hidden"
+        className="fixed inset-x-3 bottom-3 z-50 grid grid-cols-7 gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur md:hidden"
       >
         {nav(true)}
       </nav>
     </div>
+  );
+}
+
+/** App shell with the shared Postvera state (switcher, search, bell). */
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <PostveraStateProvider>
+      <Shell>{children}</Shell>
+    </PostveraStateProvider>
   );
 }

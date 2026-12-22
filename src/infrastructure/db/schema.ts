@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -488,6 +489,7 @@ export const postveraNotifications = pgTable(
   "postvera_notifications",
   {
     id: text("id").primaryKey(),
+    organizationId: text("organization_id"),
     workspaceId: text("workspace_id"),
     userId: text("user_id"),
     kind: text("kind").notNull(),
@@ -496,7 +498,27 @@ export const postveraNotifications = pgTable(
     readAt: ts("read_at"),
     createdAt: createdAt(),
   },
-  (table) => [index("notification_user_idx").on(table.userId, table.createdAt)],
+  (table) => [
+    index("notification_user_idx").on(table.userId, table.createdAt),
+    index("notification_workspace_idx").on(table.workspaceId, table.createdAt),
+    index("notification_org_idx").on(table.organizationId, table.createdAt),
+  ],
+);
+
+/** Per-user read receipts for notifications (workspace notices are shared). */
+export const postveraNotificationReads = pgTable(
+  "postvera_notification_reads",
+  {
+    notificationId: text("notification_id")
+      .notNull()
+      .references(() => postveraNotifications.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    readAt: ts("read_at").notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.notificationId, table.userId] }),
+    index("notification_read_user_idx").on(table.userId),
+  ],
 );
 
 export const postveraOutboxEvents = pgTable(

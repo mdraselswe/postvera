@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import Link from "next/link";
 import { authClient } from "@/infrastructure/auth/client";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
@@ -46,6 +47,12 @@ export function SignInForm() {
           {t("app.signIn")}
         </Button>
       </form>
+      <p className="mt-4 text-sm text-muted-foreground">
+        {t("app.auth.noAccount")}{" "}
+        <Link className="font-semibold text-primary underline" href={localeHref(locale, "/auth/sign-up")}>
+          {t("app.signUp")}
+        </Link>
+      </p>
     </Card>
   );
 }
@@ -90,6 +97,12 @@ export function SignUpForm() {
           {t("app.signUp")}
         </Button>
       </form>
+      <p className="mt-4 text-sm text-muted-foreground">
+        {t("app.auth.haveAccount")}{" "}
+        <Link className="font-semibold text-primary underline" href={localeHref(locale, "/auth/sign-in")}>
+          {t("app.signIn")}
+        </Link>
+      </p>
     </Card>
   );
 }

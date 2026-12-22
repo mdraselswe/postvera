@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { isDemoMode, serverEnv } from "@/config/env";
 import {
   canViewInvitation,
@@ -100,9 +100,14 @@ export function notify(
   kind: string,
   title: string,
   body: string,
+  organizationId?: string | null,
 ): void {
   state.notifications.unshift({
     id: id("notification"),
+    organizationId:
+      organizationId ??
+      state.workspaces.find((workspace) => workspace.id === workspaceId)?.organizationId ??
+      null,
     workspaceId,
     userId,
     kind,
@@ -111,6 +116,59 @@ export function notify(
     readAt: null,
     createdAt: nowIso(),
   });
+}
+
+/**
+ * Who may see a notification. Personal (userId set) is that user only —
+ * never other workspace members. Workspace notifications go to everyone
+ * who can see the workspace. Org-wide (no workspace, no user) goes to
+ * org-wide actors of that organization only.
+ */
+export function isNotificationVisible(
+  actor: ActorContext,
+  notification: PostveraState["notifications"][number],
+  visibleWorkspaceIds: ReadonlySet<string>,
+): boolean {
+  if (notification.organizationId && notification.organizationId !== actor.organizationId) {
+    return notification.userId === actor.userId;
+  }
+  if (notification.userId) return notification.userId === actor.userId;
+  if (notification.workspaceId) return visibleWorkspaceIds.has(notification.workspaceId);
+  return Boolean(notification.organizationId) && isOrgWideActor(actor);
+}
+
+/** Mark notifications read for this actor only (per-user receipts). */
+export function markNotificationsRead(
+  state: PostveraState,
+  actor: ActorContext,
+  notificationId?: string,
+): { marked: number } {
+  const visibleIds = new Set(scopedState(state, actor).workspaces.map((workspace) => workspace.id));
+  const targets = state.notifications.filter(
+    (item) =>
+      isNotificationVisible(actor, item, visibleIds) &&
+      (notificationId === undefined || item.id === notificationId),
+  );
+  if (notificationId !== undefined && targets.length === 0) {
+    throw new PostveraError("not_found", "Notification not found", 404);
+  }
+  let marked = 0;
+  for (const target of targets) {
+    if (
+      state.notificationReads.some(
+        (read) => read.notificationId === target.id && read.userId === actor.userId,
+      )
+    ) {
+      continue;
+    }
+    state.notificationReads.push({
+      notificationId: target.id,
+      userId: actor.userId,
+      readAt: nowIso(),
+    });
+    marked += 1;
+  }
+  return { marked };
 }
 
 /** Invitation copy safe to send to clients: token hash removed. */
@@ -164,9 +222,23 @@ export function scopedState(state: PostveraState, actor: ActorContext): Postvera
     packagePeriods: inScope(state.packagePeriods),
     quotaLedger: inScope(state.quotaLedger),
     postingSlots: inScope(state.postingSlots),
-    notifications: state.notifications.filter(
-      (item) =>
-        item.userId === actor.userId || (item.workspaceId !== null && visibleIds.has(item.workspaceId)),
+    notifications: state.notifications
+      .filter((item) => isNotificationVisible(actor, item, visibleIds))
+      .map((item) => ({
+        ...item,
+        // Per-actor read state: own receipt wins; the shared readAt only
+        // counts for personal rows or data-deletion scrubs.
+        readAt:
+          state.notificationReads.find(
+            (read) => read.notificationId === item.id && read.userId === actor.userId,
+          )?.readAt ?? (item.userId === null || item.userId === actor.userId ? item.readAt : null),
+      })),
+    notificationReads: state.notificationReads.filter(
+      (read) =>
+        read.userId === actor.userId &&
+        state.notifications.some(
+          (item) => item.id === read.notificationId && isNotificationVisible(actor, item, visibleIds),
+        ),
     ),
     auditLogs: state.auditLogs.filter(
       (item) =>
@@ -195,6 +267,7 @@ const emptyState = (): PostveraState => ({
   quotaLedger: [],
   postingSlots: [],
   notifications: [],
+  notificationReads: [],
   auditLogs: [],
   outbox: [],
   planLimits: [],
@@ -414,15 +487,6 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       ...row,
       platforms: row.platforms as PostveraState["postingSlots"][number]["platforms"],
     }));
-    const notifications = await db
-      .select()
-      .from(schema.postveraNotifications)
-      .where(inArray(schema.postveraNotifications.workspaceId, workspaceIds));
-    state.notifications = notifications.map((row) => ({
-      ...row,
-      readAt: row.readAt ? iso(row.readAt) : null,
-      createdAt: iso(row.createdAt),
-    }));
     const outbox = await db
       .select()
       .from(schema.postveraOutboxEvents)
@@ -463,6 +527,34 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       createdAt: iso(row.createdAt),
     }));
   }
+  const notifications = await db
+    .select()
+    .from(schema.postveraNotifications)
+    .where(
+      or(
+        workspaceIds.length > 0 ? inArray(schema.postveraNotifications.workspaceId, workspaceIds) : undefined,
+        eq(schema.postveraNotifications.userId, actor.userId),
+        and(
+          eq(schema.postveraNotifications.organizationId, actor.organizationId),
+          isNull(schema.postveraNotifications.workspaceId),
+          isNull(schema.postveraNotifications.userId),
+        ),
+      ),
+    );
+  state.notifications = notifications.map((row) => ({
+    ...row,
+    readAt: row.readAt ? iso(row.readAt) : null,
+    createdAt: iso(row.createdAt),
+  }));
+  const notificationReads = await db
+    .select()
+    .from(schema.postveraNotificationReads)
+    .where(eq(schema.postveraNotificationReads.userId, actor.userId));
+  state.notificationReads = notificationReads.map((row) => ({
+    notificationId: row.notificationId,
+    userId: row.userId,
+    readAt: iso(row.readAt),
+  }));
   const [limits] = await db
     .select()
     .from(schema.postveraPlanLimits)
@@ -694,6 +786,12 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
           readAt: notification.readAt ? new Date(notification.readAt) : null,
           createdAt: new Date(notification.createdAt),
         })
+        .onConflictDoNothing();
+    }
+    for (const read of scoped.notificationReads) {
+      await tx
+        .insert(schema.postveraNotificationReads)
+        .values({ ...read, readAt: new Date(read.readAt) })
         .onConflictDoNothing();
     }
     for (const event of scoped.outbox) {

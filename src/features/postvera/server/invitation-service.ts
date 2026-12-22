@@ -403,6 +403,7 @@ export function acceptInvitationInState(
     "invitation_accepted",
     "Invitation accepted",
     `A ${invitation.role.replaceAll("_", " ")} joined via invitation.`,
+    invitation.organizationId,
   );
   return { invitation, alreadyAccepted: false };
 }
@@ -781,9 +782,10 @@ export async function acceptInvitation(request: Request, token: string): Promise
       entityId: invitation.id,
       metadata: { role },
     });
-    if (invitation.workspaceId) {
+    {
       await tx.insert(schema.postveraNotifications).values({
         id: id("notification"),
+        organizationId: invitation.organizationId,
         workspaceId: invitation.workspaceId,
         userId: null,
         kind: "invitation_accepted",

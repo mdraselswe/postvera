@@ -23,9 +23,9 @@ auth, database, queue, storage and social connectors for their own phases.
 - **No PWA cache.** The service worker and install prompt are disabled. A
   private SaaS must not store client workspace screens offline on shared
   devices. Revisit only after a private-data cache audit.
-- **Sample data is isolated.** `src/features/agency-home/seed.ts` is the only
-  Phase 0 data source for the agency shell. Phase 1/2 replaces it with
-  workspace-scoped queries; screens should not grow their own fixtures.
+- **Sample data is isolated.** (Superseded: the Phase 0 seed and foundation
+  screens were removed; the shell now reads the authorized scoped state
+  from `/api/postvera/state`, with demo data only in explicit demo mode.)
 - **Environment contract.** `src/config/env.ts` validates every variable.
   Phase 0 boots with no secrets; `assertProductionEnv` names the variables
   required before staging/production auth and database work is enabled.

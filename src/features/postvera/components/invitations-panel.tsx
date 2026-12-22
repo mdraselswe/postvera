@@ -10,9 +10,9 @@ import { Label } from "@/components/ui/label";
 import type { ActorContext, PostveraRole, PostveraState } from "@/domain/postvera/types";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
-import type { usePostveraState } from "./postvera-dashboard";
+import type { PostveraContextValue } from "./postvera-state";
 
-type Act = ReturnType<typeof usePostveraState>["act"];
+type Act = PostveraContextValue["act"];
 
 interface InviteResult {
   result?: {

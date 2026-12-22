@@ -260,6 +260,66 @@ state = (await owner.get("/api/postvera/state")).body;
 const waiting = state.state.publications.find((p) => p.contentId === approvalContent.body.result.id);
 assert(waiting?.status === "waiting_approval", "approval gate holds publication", waiting);
 
+// Notifications: workspace notices are shared, read receipts are per-user.
+const notifyContent = await owner.action({
+  type: "content.create",
+  workspaceId: workspaceA.id,
+  title: "Notify me",
+  approvalMode: "notify",
+  variants: [{ platform: "facebook", caption: "Notify" }],
+});
+assert(notifyContent.status === 200, "create notify content", notifyContent);
+const notifyScheduled = await owner.action({
+  type: "content.schedule",
+  contentId: notifyContent.body.result.id,
+  scheduledAtUtc: future,
+  platforms: ["facebook"],
+});
+assert(notifyScheduled.status === 200, "schedule notify content", notifyScheduled);
+state = (await owner.get("/api/postvera/state")).body;
+const sharedNotice = state.state.notifications.find(
+  (n) => n.kind === "content_scheduled" && n.workspaceId === workspaceA.id && !n.readAt,
+);
+assert(sharedNotice, "owner sees unread workspace notification", state.state.notifications);
+const inviteeBefore = (await invitee.get("/api/postvera/state")).body;
+assert(
+  inviteeBefore.state.notifications.some((n) => n.id === sharedNotice.id && !n.readAt),
+  "invitee sees the same workspace notification unread",
+  inviteeBefore.state.notifications,
+);
+assert(
+  !inviteeBefore.state.notifications.some((n) => n.workspaceId === workspaceB.id),
+  "invitee never sees workspace B notifications",
+  inviteeBefore.state.notifications,
+);
+const marked = await owner.action({ type: "notification.read", notificationId: sharedNotice.id });
+assert(marked.status === 200, "owner marks notification read", marked);
+state = (await owner.get("/api/postvera/state")).body;
+assert(
+  state.state.notifications.find((n) => n.id === sharedNotice.id)?.readAt,
+  "owner read state persisted",
+  state.state.notifications,
+);
+const inviteeAfter = (await invitee.get("/api/postvera/state")).body;
+assert(
+  inviteeAfter.state.notifications.find((n) => n.id === sharedNotice.id)?.readAt === null,
+  "owner marking read does not hide it for the invitee",
+  inviteeAfter.state.notifications,
+);
+const foreignMark = await invitee.action({
+  type: "notification.read",
+  notificationId: state.state.notifications.find((n) => n.workspaceId === workspaceB.id)?.id ?? "missing",
+});
+assert(foreignMark.status === 404, "marking a foreign notification is refused", foreignMark);
+const markAll = await invitee.action({ type: "notification.read_all" });
+assert(markAll.status === 200, "invitee marks all read", markAll);
+const inviteeFinal = (await invitee.get("/api/postvera/state")).body;
+assert(
+  inviteeFinal.state.notifications.every((n) => n.readAt),
+  "invitee has no unread notifications after mark-all",
+  inviteeFinal.state.notifications,
+);
+
 // A second user with no membership must not see the first org's workspaces.
 const outsider = client();
 await signup(outsider, "outsider");

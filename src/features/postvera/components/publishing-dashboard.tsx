@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { hasPermission } from "@/domain/postvera/permissions";
 import { formatInTimezone } from "@/domain/postvera/scheduling";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
@@ -12,26 +13,28 @@ export function PublishingDashboard() {
   const t = useT();
   return (
     <DashboardFrame title={t("app.publishing.title")}>
-      {({ state, act }) => (
+      {({ state, actor, act }) => (
         <div className="grid gap-6">
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              onClick={() =>
-                act({ type: "publishing.process_due" })
-                  .then(() => toast.success(t("app.saved")))
-                  .catch((error: Error) => toast.error(error.message))
-              }
-            >
-              Process due now (fake connector in demo)
-            </Button>
+            {state.workspaces.some((workspace) => hasPermission(actor, "publishing.retry", workspace.id)) ? (
+              <Button
+                type="button"
+                onClick={() =>
+                  act({ type: "publishing.process_due" })
+                    .then(() => toast.success(t("app.saved")))
+                    .catch((error: Error) => toast.error(error.message))
+                }
+              >
+                Process due now (fake connector in demo)
+              </Button>
+            ) : null}
           </div>
           <section className="grid gap-3" aria-label="Publications">
             {state.publications.map((publication) => {
               const content = state.contents.find((item) => item.id === publication.contentId);
               const attempts = state.attempts.filter((item) => item.publicationId === publication.id);
               return (
-                <Card key={publication.id} className="p-4">
+                <Card key={publication.id} id={`pv-publication-${publication.id}`} className="p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold">
@@ -47,7 +50,16 @@ export function PublishingDashboard() {
                         </p>
                       ) : null}
                       {publication.externalUrl ? (
-                        <p className="mt-1 text-sm text-muted-foreground">{publication.externalPostId}</p>
+                        <p className="mt-1 text-sm">
+                          <a
+                            className="font-semibold text-primary underline"
+                            href={publication.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            View published post
+                          </a>
+                        </p>
                       ) : null}
                       {attempts.length > 0 ? (
                         <p className="mt-1 text-xs text-muted-foreground">
@@ -59,7 +71,8 @@ export function PublishingDashboard() {
                     <Badge>{publication.status.replaceAll("_", " ")}</Badge>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {["failed", "held", "paused"].includes(publication.status) ? (
+                    {["failed", "held", "paused"].includes(publication.status) &&
+                    hasPermission(actor, "publishing.retry", publication.workspaceId) ? (
                       <Button
                         type="button"
                         variant="secondary"
@@ -72,7 +85,8 @@ export function PublishingDashboard() {
                         Retry
                       </Button>
                     ) : null}
-                    {["scheduled", "waiting_approval", "held", "paused"].includes(publication.status) ? (
+                    {["scheduled", "waiting_approval", "held", "paused"].includes(publication.status) &&
+                    hasPermission(actor, "content.schedule", publication.workspaceId) ? (
                       <Button
                         type="button"
                         variant="secondary"
@@ -100,7 +114,8 @@ export function PublishingDashboard() {
             <ul className="mt-3 grid gap-2 text-sm">
               {state.notifications.slice(0, 8).map((item) => (
                 <li key={item.id} className="rounded-xl bg-muted/50 px-3 py-2">
-                  <strong>{item.title}</strong> — {item.body}
+                  <strong>{item.title}</strong>
+                  {item.readAt ? "" : " · unread"} — {item.body}
                 </li>
               ))}
               {state.auditLogs.slice(0, 8).map((item) => (

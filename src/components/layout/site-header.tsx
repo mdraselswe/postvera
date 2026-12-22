@@ -4,7 +4,7 @@ import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { features, site } from "@/config";
 import { NAV_LINKS } from "@/config/navigation";
 import { ROUTES } from "@/config/routes";
@@ -21,12 +21,11 @@ export function SiteHeader() {
   const locale = useLocale();
   const t = useT();
 
-  const links = (className: string) =>
+  const links = (className: string, closeSheet = false) =>
     NAV_LINKS.map((link) => {
       const href = localeHref(locale, link.href);
-      return (
+      const anchor = (
         <Link
-          key={link.href}
           href={href}
           aria-current={isActive(pathname, href) ? "page" : undefined}
           className={cn(
@@ -36,6 +35,13 @@ export function SiteHeader() {
         >
           {t(link.label)}
         </Link>
+      );
+      return closeSheet ? (
+        <SheetClose key={link.href} render={anchor} />
+      ) : (
+        <span key={link.href} className="contents">
+          {anchor}
+        </span>
       );
     });
 
@@ -68,7 +74,7 @@ export function SiteHeader() {
             <SheetContent side="right" className="w-72">
               <SheetTitle className="px-4 pt-4">{site.name}</SheetTitle>
               <nav aria-label={t("nav.mobile")} className="grid gap-1 p-4">
-                {links("rounded-md px-3 py-2 text-base font-medium")}
+                {links("rounded-md px-3 py-2 text-base font-medium", true)}
               </nav>
             </SheetContent>
           </Sheet>

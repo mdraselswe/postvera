@@ -13,7 +13,7 @@ export const NAV_LINKS: readonly NavLink[] = [
   { href: ROUTES.app, label: "nav.app" },
 ];
 
-/** Authenticated agency workspace navigation (Phase 0 foundation shell). */
+/** Authenticated workspace navigation (app shell). */
 export const APP_NAV_LINKS: readonly NavLink[] = [
   { href: ROUTES.app, label: "app.nav.home" },
   { href: ROUTES.calendar, label: "app.nav.calendar" },

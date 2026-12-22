@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { PageTransition } from "@/components/motion/page-transition";
 import { Spotlight } from "@/components/motion/spotlight";
-import { ButtonAnchor, ButtonLink } from "@/components/ui/button-link";
+import { ButtonLink } from "@/components/ui/button-link";
 import { RichText } from "@/components/ui/rich-text";
 import { ROUTES } from "@/config/routes";
 import { homeContent, type FeatureIcon } from "@/content/home";
@@ -42,15 +42,9 @@ export default async function HomePage() {
           <ButtonLink href={localeHref(locale, ROUTES.app)} size="lg">
             {hero.primaryCta}
           </ButtonLink>
-          <ButtonAnchor
-            href={hero.secondaryHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            size="lg"
-            variant="outline"
-          >
+          <ButtonLink href={localeHref(locale, ROUTES.about)} size="lg" variant="outline">
             {hero.secondaryCta}
-          </ButtonAnchor>
+          </ButtonLink>
         </div>
       </section>
 

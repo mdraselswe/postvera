@@ -450,6 +450,9 @@ export async function executeAccountDeletion(
       await tx.delete(schema.invitation).where(eq(schema.invitation.email, email));
       await tx.delete(schema.verification).where(eq(schema.verification.identifier, email));
     }
+    await tx
+      .delete(schema.postveraNotificationReads)
+      .where(eq(schema.postveraNotificationReads.userId, userId));
     const notifications = await tx
       .delete(schema.postveraNotifications)
       .where(eq(schema.postveraNotifications.userId, userId))

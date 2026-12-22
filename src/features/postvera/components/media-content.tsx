@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { hasPermission } from "@/domain/postvera/permissions";
 import { quotaSummary } from "@/domain/postvera/quota";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
@@ -17,50 +18,56 @@ export function MediaDashboard() {
   const [workspaceId, setWorkspaceId] = useState("");
   return (
     <DashboardFrame title={t("app.media.title")}>
-      {({ state, actor, act }) => {
-        const selectedWorkspace = workspaceId || state.workspaces[0]?.id || "";
+      {({ state, fullState, actor, act, selectedWorkspaceId, setSelection }) => {
+        const selectedWorkspace = selectedWorkspaceId || workspaceId || fullState.workspaces[0]?.id || "";
+        const canUpload =
+          Boolean(selectedWorkspace) && hasPermission(actor, "media.upload", selectedWorkspace);
         const raw = state.media.filter((item) => item.source === "client_raw");
         const library = state.media.filter((item) => item.source !== "client_raw");
         const upload = async (event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          const file = form.get("file");
-          if (!(file instanceof File) || file.size === 0) return;
-          const presign = await fetch("/api/postvera/uploads/presign", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-postvera-demo-actor": actor.userId,
-            },
-            body: JSON.stringify({
-              workspaceId: selectedWorkspace,
-              fileName: file.name,
-              mimeType: file.type || "application/octet-stream",
-              sizeBytes: file.size,
-              source: String(form.get("source")),
-              note: String(form.get("note") ?? ""),
-            }),
-          });
-          const body = (await presign.json()) as {
-            media?: { id: string };
-            upload?: { uploadUrl: string; headers: Record<string, string> };
-            error?: string;
-          };
-          if (!presign.ok || !body.media || !body.upload) {
-            toast.error(body.error ?? "Upload failed");
-            return;
+          try {
+            const form = new FormData(event.currentTarget);
+            const file = form.get("file");
+            if (!(file instanceof File) || file.size === 0) return;
+            const presign = await fetch("/api/postvera/uploads/presign", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-postvera-demo-actor": actor.userId,
+              },
+              body: JSON.stringify({
+                workspaceId: selectedWorkspace,
+                fileName: file.name,
+                mimeType: file.type || "application/octet-stream",
+                sizeBytes: file.size,
+                source: String(form.get("source")),
+                note: String(form.get("note") ?? ""),
+              }),
+            });
+            const body = (await presign.json()) as {
+              media?: { id: string };
+              upload?: { uploadUrl: string; headers: Record<string, string> };
+              error?: string;
+            };
+            if (!presign.ok || !body.media || !body.upload) {
+              toast.error(body.error ?? "Upload failed");
+              return;
+            }
+            const put = await fetch(body.upload.uploadUrl, {
+              method: "PUT",
+              headers: body.upload.headers,
+              body: file,
+            });
+            if (!put.ok) {
+              toast.error("Storage upload failed");
+              return;
+            }
+            await act({ type: "media.complete", mediaId: body.media.id });
+            toast.success(t("app.saved"));
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Upload failed");
           }
-          const put = await fetch(body.upload.uploadUrl, {
-            method: "PUT",
-            headers: body.upload.headers,
-            body: file,
-          });
-          if (!put.ok) {
-            toast.error("Storage upload failed");
-            return;
-          }
-          await act({ type: "media.complete", mediaId: body.media.id });
-          toast.success(t("app.saved"));
         };
         return (
           <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
@@ -71,10 +78,13 @@ export function MediaDashboard() {
                   {t("app.workspaces")}
                   <select
                     value={selectedWorkspace}
-                    onChange={(event) => setWorkspaceId(event.target.value)}
+                    onChange={(event) => {
+                      setWorkspaceId(event.target.value);
+                      setSelection(event.target.value);
+                    }}
                     className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
                   >
-                    {state.workspaces.map((workspace) => (
+                    {fullState.workspaces.map((workspace) => (
                       <option key={workspace.id} value={workspace.id}>
                         {workspace.name}
                       </option>
@@ -105,7 +115,9 @@ export function MediaDashboard() {
                   Note
                   <Input name="note" />
                 </Label>
-                <Button type="submit">Upload</Button>
+                <Button type="submit" disabled={!canUpload}>
+                  Upload
+                </Button>
               </form>
             </Card>
             <div className="grid content-start gap-6">
@@ -117,7 +129,7 @@ export function MediaDashboard() {
                   <h2 className="font-heading text-lg font-bold">{heading as string}</h2>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     {(items as typeof state.media).map((media) => (
-                      <Card key={media.id} className="p-4">
+                      <Card key={media.id} id={`pv-media-${media.id}`} className="p-4">
                         <div className="flex items-start justify-between gap-2">
                           <p className="font-semibold break-all">{media.fileName}</p>
                           <Badge>{media.status}</Badge>
@@ -130,18 +142,20 @@ export function MediaDashboard() {
                         {media.linkedFromId ? (
                           <p className="mt-1 text-xs text-muted-foreground">Final linked from raw media</p>
                         ) : null}
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="mt-3"
-                          onClick={() =>
-                            act({ type: "media.archive", mediaId: media.id }).catch((error: Error) =>
-                              toast.error(error.message),
-                            )
-                          }
-                        >
-                          Archive
-                        </Button>
+                        {hasPermission(actor, "media.manage", media.workspaceId) ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="mt-3"
+                            onClick={() =>
+                              act({ type: "media.archive", mediaId: media.id }).catch((error: Error) =>
+                                toast.error(error.message),
+                              )
+                            }
+                          >
+                            Archive
+                          </Button>
+                        ) : null}
                       </Card>
                     ))}
                     {(items as typeof state.media).length === 0 ? (
@@ -163,16 +177,18 @@ export function ContentDashboard() {
   const [workspaceId, setWorkspaceId] = useState("");
   return (
     <DashboardFrame title={t("app.content.title")}>
-      {({ state, act }) => {
-        const selectedWorkspace = workspaceId || state.workspaces[0]?.id || "";
-        const readyMedia = state.media.filter(
+      {({ state, fullState, actor, act, selectedWorkspaceId, setSelection }) => {
+        const selectedWorkspace = selectedWorkspaceId || workspaceId || fullState.workspaces[0]?.id || "";
+        const canCreate =
+          Boolean(selectedWorkspace) && hasPermission(actor, "content.create", selectedWorkspace);
+        const readyMedia = fullState.media.filter(
           (item) => item.workspaceId === selectedWorkspace && item.status === "ready",
         );
-        const period = state.packagePeriods.find((item) => item.workspaceId === selectedWorkspace);
-        const quota = period ? quotaSummary(period, state.quotaLedger) : null;
+        const period = fullState.packagePeriods.find((item) => item.workspaceId === selectedWorkspace);
+        const quota = period ? quotaSummary(period, fullState.quotaLedger) : null;
         return (
           <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
-            <Card className="h-fit p-5">
+            <Card id="pv-composer" className="h-fit p-5">
               <h2 className="font-heading text-lg font-bold">Master content</h2>
               {quota ? (
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -207,10 +223,13 @@ export function ContentDashboard() {
                   {t("app.workspaces")}
                   <select
                     value={selectedWorkspace}
-                    onChange={(event) => setWorkspaceId(event.target.value)}
+                    onChange={(event) => {
+                      setWorkspaceId(event.target.value);
+                      setSelection(event.target.value);
+                    }}
                     className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
                   >
-                    {state.workspaces.map((workspace) => (
+                    {fullState.workspaces.map((workspace) => (
                       <option key={workspace.id} value={workspace.id}>
                         {workspace.name}
                       </option>
@@ -247,12 +266,14 @@ export function ContentDashboard() {
                   Internal note
                   <Input name="internalNote" />
                 </Label>
-                <Button type="submit">{t("app.create")}</Button>
+                <Button type="submit" disabled={!canCreate}>
+                  {t("app.create")}
+                </Button>
               </form>
             </Card>
             <section className="grid content-start gap-4">
               {state.contents.map((content) => (
-                <Card key={content.id} className="p-5">
+                <Card key={content.id} id={`pv-content-${content.id}`} className="p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="font-heading text-xl font-bold">{content.title}</h2>
@@ -293,37 +314,43 @@ export function ContentDashboard() {
                           <p className="mt-2 text-xs text-muted-foreground">
                             {variant.hashtags.join(" ")} · {variant.mediaIds.length} media
                           </p>
-                          <Button type="submit" variant="secondary" className="mt-3 w-full">
-                            {t("app.save")}
-                          </Button>
+                          {hasPermission(actor, "content.edit", content.workspaceId) ? (
+                            <Button type="submit" variant="secondary" className="mt-3 w-full">
+                              {t("app.save")}
+                            </Button>
+                          ) : null}
                         </form>
                       ))}
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() =>
-                        act({ type: "content.clone", contentId: content.id }).catch((error: Error) =>
-                          toast.error(error.message),
-                        )
-                      }
-                    >
-                      Clone
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() =>
-                        act({
-                          type: "variant.copy_all",
-                          contentId: content.id,
-                          sourcePlatform: "facebook",
-                        }).catch((error: Error) => toast.error(error.message))
-                      }
-                    >
-                      Copy Facebook to all
-                    </Button>
+                    {hasPermission(actor, "content.create", content.workspaceId) ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() =>
+                          act({ type: "content.clone", contentId: content.id }).catch((error: Error) =>
+                            toast.error(error.message),
+                          )
+                        }
+                      >
+                        Clone
+                      </Button>
+                    ) : null}
+                    {hasPermission(actor, "content.edit", content.workspaceId) ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() =>
+                          act({
+                            type: "variant.copy_all",
+                            contentId: content.id,
+                            sourcePlatform: "facebook",
+                          }).catch((error: Error) => toast.error(error.message))
+                        }
+                      >
+                        Copy Facebook to all
+                      </Button>
+                    ) : null}
                   </div>
                 </Card>
               ))}

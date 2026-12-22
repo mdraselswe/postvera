@@ -1,3 +1,4 @@
+export { AppShell } from "./components/app-shell";
 export { ClientsDashboard, DashboardFrame } from "./components/postvera-dashboard";
 export { OnboardingForm, SignInForm, SignUpForm } from "./components/auth-forms";
 export { AcceptInvitation } from "./components/accept-invitation";

@@ -315,13 +315,28 @@ export interface PostingSlotRecord {
 
 export interface NotificationRecord {
   id: string;
+  /** Owning organization; null only for legacy rows scoped by workspace/user. */
+  organizationId: string | null;
   workspaceId: string | null;
+  /** Personal notification when set: visible to that user only. */
   userId: string | null;
   kind: string;
   title: string;
   body: string;
+  /**
+   * Legacy/shared read marker. scopedState resolves the per-actor read
+   * state from notificationReads; this field only counts when it was set
+   * by a scrub (data deletion) or on a personal notification.
+   */
   readAt: string | null;
   createdAt: string;
+}
+
+/** Per-user read receipt: one user reading never hides it for others. */
+export interface NotificationReadRecord {
+  notificationId: string;
+  userId: string;
+  readAt: string;
 }
 
 export interface AuditRecord {
@@ -372,6 +387,7 @@ export interface PostveraState {
   quotaLedger: QuotaLedgerRecord[];
   postingSlots: PostingSlotRecord[];
   notifications: NotificationRecord[];
+  notificationReads: NotificationReadRecord[];
   auditLogs: AuditRecord[];
   outbox: OutboxRecord[];
   planLimits: PlanLimitRecord[];

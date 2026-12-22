@@ -7,22 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { hasPermission } from "@/domain/postvera/permissions";
 import { formatInTimezone } from "@/domain/postvera/scheduling";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
 
 export function CalendarDashboard() {
   const t = useT();
-  const [workspaceFilter, setWorkspaceFilter] = useState("all");
   const [platformFilter, setPlatformFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   return (
     <DashboardFrame title={t("app.calendar.title")}>
-      {({ state, act }) => {
+      {({ state, fullState, actor, act, selection, setSelection }) => {
         const publications = state.publications
           .filter(
             (item) =>
-              (workspaceFilter === "all" || item.workspaceId === workspaceFilter) &&
               (platformFilter === "all" || item.platform === platformFilter) &&
               (statusFilter === "all" || item.status === statusFilter),
           )
@@ -31,6 +30,12 @@ export function CalendarDashboard() {
         const drafts = state.contents.filter((item) =>
           ["draft", "internal_ready", "changes_requested"].includes(item.status),
         );
+        const bulkWorkspace =
+          state.workspaces.find((workspace) => drafts.some((draft) => draft.workspaceId === workspace.id)) ??
+          state.workspaces[0];
+        const bulkDrafts = bulkWorkspace
+          ? drafts.filter((draft) => draft.workspaceId === bulkWorkspace.id)
+          : [];
         return (
           <div className="grid gap-6">
             <Card className="p-4">
@@ -38,9 +43,12 @@ export function CalendarDashboard() {
                 {[
                   [
                     "Client",
-                    workspaceFilter,
-                    setWorkspaceFilter,
-                    ["all", ...state.workspaces.map((w) => w.id)],
+                    selection,
+                    setSelection,
+                    [
+                      ...(fullState.workspaces.length > 1 ? ["all"] : []),
+                      ...fullState.workspaces.map((w) => w.id),
+                    ],
                   ],
                   ["Platform", platformFilter, setPlatformFilter, ["all", "facebook", "instagram", "tiktok"]],
                   [
@@ -70,7 +78,7 @@ export function CalendarDashboard() {
                         <option key={option} value={option}>
                           {option === "all"
                             ? "All"
-                            : (state.workspaces.find((w) => w.id === option)?.name ??
+                            : (fullState.workspaces.find((w) => w.id === option)?.name ??
                               option.replaceAll("_", " "))}
                         </option>
                       ))}
@@ -89,6 +97,7 @@ export function CalendarDashboard() {
                   return (
                     <Card
                       key={publication.id}
+                      id={`pv-publication-${publication.id}`}
                       className="p-4"
                       draggable
                       onDragStart={(event) => event.dataTransfer.setData("text/plain", publication.id)}
@@ -104,32 +113,34 @@ export function CalendarDashboard() {
                         </div>
                         <Badge>{publication.status.replaceAll("_", " ")}</Badge>
                       </div>
-                      <form
-                        className="mt-3 flex flex-wrap gap-2"
-                        onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                          event.preventDefault();
-                          const form = new FormData(event.currentTarget);
-                          const local = String(form.get("when"));
-                          act({
-                            type: "publication.reschedule",
-                            publicationId: publication.id,
-                            scheduledAtUtc: new Date(local).toISOString(),
-                          })
-                            .then(() => toast.success(t("app.saved")))
-                            .catch((error: Error) => toast.error(error.message));
-                        }}
-                      >
-                        <Input
-                          name="when"
-                          type="datetime-local"
-                          required
-                          aria-label="Reschedule date and time"
-                          className="w-auto"
-                        />
-                        <Button type="submit" variant="secondary">
-                          Reschedule
-                        </Button>
-                      </form>
+                      {hasPermission(actor, "content.schedule", publication.workspaceId) ? (
+                        <form
+                          className="mt-3 flex flex-wrap gap-2"
+                          onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                            event.preventDefault();
+                            const form = new FormData(event.currentTarget);
+                            const local = String(form.get("when"));
+                            act({
+                              type: "publication.reschedule",
+                              publicationId: publication.id,
+                              scheduledAtUtc: new Date(local).toISOString(),
+                            })
+                              .then(() => toast.success(t("app.saved")))
+                              .catch((error: Error) => toast.error(error.message));
+                          }}
+                        >
+                          <Input
+                            name="when"
+                            type="datetime-local"
+                            required
+                            aria-label="Reschedule date and time"
+                            className="w-auto"
+                          />
+                          <Button type="submit" variant="secondary">
+                            Reschedule
+                          </Button>
+                        </form>
+                      ) : null}
                     </Card>
                   );
                 })}
@@ -197,11 +208,14 @@ export function CalendarDashboard() {
                   <label className="flex items-center gap-2 text-sm font-semibold">
                     <input type="checkbox" name="overrideQuota" /> Override quota (owner)
                   </label>
-                  <Button type="submit">Schedule</Button>
+                  <Button type="submit" disabled={drafts.length === 0}>
+                    Schedule
+                  </Button>
                 </form>
                 <div className="mt-6 border-t pt-4">
                   <p className="text-sm text-muted-foreground">
-                    Bulk: schedule all drafts for the first workspace into posting slots.
+                    Bulk: schedule drafts for {bulkWorkspace ? bulkWorkspace.name : "a workspace"} into
+                    posting slots.
                   </p>
                   <div className="mt-3 flex gap-2">
                     {[7, 30].map((days) => (
@@ -209,15 +223,13 @@ export function CalendarDashboard() {
                         key={days}
                         type="button"
                         variant="secondary"
+                        disabled={!bulkWorkspace || bulkDrafts.length === 0}
                         onClick={() => {
-                          const workspace = state.workspaces[0];
-                          if (!workspace) return;
+                          if (!bulkWorkspace || bulkDrafts.length === 0) return;
                           act({
                             type: "content.bulk_schedule",
-                            workspaceId: workspace.id,
-                            contentIds: drafts
-                              .filter((item) => item.workspaceId === workspace.id)
-                              .map((item) => item.id),
+                            workspaceId: bulkWorkspace.id,
+                            contentIds: bulkDrafts.map((item) => item.id),
                             days,
                           })
                             .then(() => toast.success(t("app.saved")))
@@ -232,22 +244,24 @@ export function CalendarDashboard() {
                 <div className="mt-6 border-t pt-4">
                   <h3 className="font-semibold">Pause all</h3>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {state.workspaces.map((workspace) => (
-                      <Button
-                        key={workspace.id}
-                        type="button"
-                        variant="secondary"
-                        onClick={() =>
-                          act({
-                            type: "workspace.pause",
-                            workspaceId: workspace.id,
-                            paused: !workspace.paused,
-                          }).catch((error: Error) => toast.error(error.message))
-                        }
-                      >
-                        {workspace.name}: {workspace.paused ? "Resume" : "Pause"}
-                      </Button>
-                    ))}
+                    {state.workspaces
+                      .filter((workspace) => hasPermission(actor, "publishing.pause", workspace.id))
+                      .map((workspace) => (
+                        <Button
+                          key={workspace.id}
+                          type="button"
+                          variant="secondary"
+                          onClick={() =>
+                            act({
+                              type: "workspace.pause",
+                              workspaceId: workspace.id,
+                              paused: !workspace.paused,
+                            }).catch((error: Error) => toast.error(error.message))
+                          }
+                        >
+                          {workspace.name}: {workspace.paused ? "Resume" : "Pause"}
+                        </Button>
+                      ))}
                   </div>
                 </div>
               </Card>
@@ -262,32 +276,36 @@ export function CalendarDashboard() {
                     <div key={content.id} className="rounded-2xl border p-4">
                       <p className="font-semibold">{content.title}</p>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          onClick={() =>
-                            act({
-                              type: "content.approval",
-                              contentId: content.id,
-                              decision: "approved",
-                            }).catch((error: Error) => toast.error(error.message))
-                          }
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() =>
-                            act({
-                              type: "content.comment",
-                              contentId: content.id,
-                              body: "Please revise and resubmit.",
-                              kind: "changes_requested",
-                            }).catch((error: Error) => toast.error(error.message))
-                          }
-                        >
-                          Request changes
-                        </Button>
+                        {hasPermission(actor, "content.approve", content.workspaceId) ? (
+                          <Button
+                            type="button"
+                            onClick={() =>
+                              act({
+                                type: "content.approval",
+                                contentId: content.id,
+                                decision: "approved",
+                              }).catch((error: Error) => toast.error(error.message))
+                            }
+                          >
+                            Approve
+                          </Button>
+                        ) : null}
+                        {hasPermission(actor, "content.comment", content.workspaceId) ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() =>
+                              act({
+                                type: "content.comment",
+                                contentId: content.id,
+                                body: "Please revise and resubmit.",
+                                kind: "changes_requested",
+                              }).catch((error: Error) => toast.error(error.message))
+                            }
+                          >
+                            Request changes
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                   ))}
@@ -298,7 +316,11 @@ export function CalendarDashboard() {
                 <h3 className="mt-6 font-semibold">Comments</h3>
                 <ul className="mt-2 grid gap-2 text-sm">
                   {state.comments.slice(0, 10).map((comment) => (
-                    <li key={comment.id} className="rounded-xl bg-muted/50 px-3 py-2">
+                    <li
+                      key={comment.id}
+                      id={`pv-comment-${comment.id}`}
+                      className="rounded-xl bg-muted/50 px-3 py-2"
+                    >
                       <strong>{comment.authorName}</strong> · {comment.kind}: {comment.body}
                     </li>
                   ))}

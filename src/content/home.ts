@@ -13,7 +13,6 @@ export interface HomeContent {
     body: string;
     primaryCta: string;
     secondaryCta: string;
-    secondaryHref: string;
   };
   features: readonly { icon: FeatureIcon; title: string; body: string }[];
 }
@@ -26,7 +25,6 @@ export const homeContent: Record<string, HomeContent> = {
       body: "Plan and schedule Facebook, Instagram and TikTok for every client from one panel — with direct publishing when you choose, and approval only when a client needs it.",
       primaryCta: "Open Postvera",
       secondaryCta: "How it works",
-      secondaryHref: "https://github.com/mdraselswe/postvera",
     },
     features: [
       {
@@ -68,7 +66,6 @@ export const homeContent: Record<string, HomeContent> = {
       body: "এক প্যানেল থেকে সব ক্লায়েন্টের Facebook, Instagram আর TikTok পরিকল্পনা ও শিডিউল করুন — চাইলে direct publish, দরকার হলে client approval।",
       primaryCta: "Postvera খুলুন",
       secondaryCta: "কীভাবে কাজ করে",
-      secondaryHref: "https://github.com/mdraselswe/postvera",
     },
     features: [
       {

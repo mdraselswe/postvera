@@ -38,6 +38,7 @@ import {
 import {
   createWorkspace,
   loadState,
+  markNotificationsRead,
   persistState,
   scopedState,
   updateBrandKit,
@@ -231,6 +232,11 @@ export const actionSchema = z.discriminatedUnion("type", [
     type: z.literal("publication.cancel"),
     publicationId: z.string().min(1),
   }),
+  z.object({
+    type: z.literal("notification.read"),
+    notificationId: z.string().min(1),
+  }),
+  z.object({ type: z.literal("notification.read_all") }),
 ]);
 
 export type PostveraAction = z.infer<typeof actionSchema>;
@@ -425,6 +431,12 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
     case "publication.cancel":
       result = cancelPublication(state, actor, action.publicationId);
       break;
+    case "notification.read":
+      result = markNotificationsRead(state, actor, action.notificationId);
+      break;
+    case "notification.read_all":
+      result = markNotificationsRead(state, actor);
+      break;
     case "brand_kit.update":
       result = updateBrandKit(state, actor, action.workspaceId, {
         primaryColor: action.primaryColor,
@@ -495,6 +507,7 @@ async function onboardOrganization(
         quotaLedger: [],
         postingSlots: [],
         notifications: [],
+        notificationReads: [],
         auditLogs: [],
         outbox: [],
         planLimits: [],
