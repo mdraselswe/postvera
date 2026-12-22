@@ -1,3 +1,4 @@
+import { and, inArray } from "drizzle-orm";
 import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
 import { hasQuotaEntry } from "@/domain/postvera/quota";
 import { isMissed } from "@/domain/postvera/scheduling";
@@ -12,7 +13,81 @@ import { MetaConnector } from "@/infrastructure/connectors/meta";
 import { TikTokConnector } from "@/infrastructure/connectors/tiktok";
 import { loadCredential } from "./connection-service";
 import type { SocialConnector } from "@/infrastructure/connectors/types";
-import { audit, id, notify, nowIso } from "./service";
+import { getDb, schema } from "@/infrastructure/db/client";
+import {
+  audit,
+  bumpAggregateRevision,
+  id,
+  isStateConflict,
+  loadStateWithRevision,
+  mergePublishingOutcome,
+  notify,
+  nowIso,
+  persistState,
+} from "./service";
+
+/**
+ * Atomically claim publications for publishing (DB mode): bump the
+ * aggregate revision first (writer lock + invalidates stale aggregates),
+ * then conditionally move each row to `publishing`. Exactly one concurrent
+ * worker/action wins each row; losers get an empty/partial claim list and
+ * must not call the provider. The provider call itself happens after this
+ * transaction commits — no lock is held across it. Demo mode is a single
+ * process, so the in-state status check in processPublication is the claim.
+ */
+export async function claimPublications(
+  actor: ActorContext,
+  publicationIds: string[],
+  fromStatuses: string[],
+): Promise<string[]> {
+  if (publicationIds.length === 0) return [];
+  if (actor.demo) return [...publicationIds];
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    await bumpAggregateRevision(tx, actor.organizationId);
+    const claimed = await tx
+      .update(schema.postveraPublications)
+      .set({ status: "publishing", updatedAt: new Date() })
+      .where(
+        and(
+          inArray(schema.postveraPublications.id, publicationIds),
+          inArray(schema.postveraPublications.status, fromStatuses),
+        ),
+      )
+      .returning({ id: schema.postveraPublications.id });
+    return claimed.map((row) => row.id);
+  });
+}
+
+/**
+ * Persist a publishing outcome, merging onto a fresher aggregate when a
+ * concurrent write committed during the provider call. The provider is
+ * never called again; mergePublishingOutcome applies only the outcome.
+ */
+export async function persistPublishingOutcome(
+  actor: ActorContext,
+  before: PostveraState,
+  after: PostveraState,
+  expectedRevision: number,
+): Promise<{ state: PostveraState; revision: number }> {
+  try {
+    return { state: after, revision: await persistState(actor, after, expectedRevision) };
+  } catch (error) {
+    if (!isStateConflict(error)) throw error;
+  }
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const fresh = await loadStateWithRevision(actor);
+    mergePublishingOutcome(fresh.state, before, after);
+    try {
+      return { state: fresh.state, revision: await persistState(actor, fresh.state, fresh.revision) };
+    } catch (error) {
+      if (!isStateConflict(error)) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
 
 const MAX_ATTEMPTS = 5;
 
@@ -58,6 +133,7 @@ export async function processPublication(
   publicationId: string,
   connectorFor?: (publication: PublicationRecord) => SocialConnector,
   now = new Date(),
+  options: { claimed?: boolean } = {},
 ) {
   const publication = state.publications.find((item) => item.id === publicationId);
   if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
@@ -65,7 +141,7 @@ export async function processPublication(
   if (["published", "sent_to_inbox", "cancelled"].includes(publication.status)) {
     return publication;
   }
-  if (publication.status === "publishing") {
+  if (publication.status === "publishing" && !options.claimed) {
     throw new PostveraError("already_claimed", "Publication is already being processed", 409);
   }
   const workspace = state.workspaces.find((item) => item.id === publication.workspaceId);
@@ -81,6 +157,9 @@ export async function processPublication(
     return publication;
   }
   if (new Date(publication.scheduledAtUtc).getTime() > now.getTime() + 60_000) {
+    // A claimed row rescheduled into the future goes back to scheduled
+    // instead of stranding in `publishing`.
+    if (options.claimed) publication.status = "scheduled";
     return publication;
   }
   if (isMissed(publication.scheduledAtUtc, now) && publication.attemptCount === 0) {
@@ -256,9 +335,15 @@ export async function processPublication(
   return publication;
 }
 
-export async function processDuePublications(state: PostveraState, actor: ActorContext, now = new Date()) {
+export async function processDuePublications(
+  state: PostveraState,
+  actor: ActorContext,
+  now = new Date(),
+  claimedIds: ReadonlySet<string> = new Set(),
+) {
   const due = state.publications.filter((item) => {
-    if (item.status !== "scheduled" || new Date(item.scheduledAtUtc) > now) return false;
+    const claimed = claimedIds.has(item.id) && item.status === "publishing";
+    if ((!claimed && item.status !== "scheduled") || new Date(item.scheduledAtUtc) > now) return false;
     try {
       requirePermission(actor, "publishing.retry", item.workspaceId);
       return true;
@@ -268,16 +353,25 @@ export async function processDuePublications(state: PostveraState, actor: ActorC
   });
   const results = [];
   for (const publication of due) {
-    results.push(await processPublication(state, actor, publication.id, undefined, now));
+    results.push(
+      await processPublication(state, actor, publication.id, undefined, now, {
+        claimed: claimedIds.has(publication.id),
+      }),
+    );
   }
   return results;
 }
 
-export async function retryPublication(state: PostveraState, actor: ActorContext, publicationId: string) {
+export async function retryPublication(
+  state: PostveraState,
+  actor: ActorContext,
+  publicationId: string,
+  options: { claimed?: boolean } = {},
+) {
   const publication = state.publications.find((item) => item.id === publicationId);
   if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
   requirePermission(actor, "publishing.retry", publication.workspaceId);
-  if (!["failed", "held", "paused"].includes(publication.status)) {
+  if (!options.claimed && !["failed", "held", "paused"].includes(publication.status)) {
     throw new PostveraError("invalid_state", "Only failed/held/paused publications can retry", 409);
   }
   const lastAttempt = state.attempts.find((item) => item.publicationId === publication.id);
@@ -288,11 +382,11 @@ export async function retryPublication(state: PostveraState, actor: ActorContext
       409,
     );
   }
-  publication.status = "scheduled";
+  if (!options.claimed) publication.status = "scheduled";
   publication.scheduledAtUtc = nowIso();
   publication.nextRetryAtUtc = null;
   audit(state, actor, "publication.retry_requested", "publication", publication.id, publication.workspaceId);
-  return processPublication(state, actor, publication.id);
+  return processPublication(state, actor, publication.id, undefined, new Date(), options);
 }
 
 export function cancelPublication(state: PostveraState, actor: ActorContext, publicationId: string) {

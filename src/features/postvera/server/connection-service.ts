@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
 import type { ActorContext, Platform, PostveraState } from "@/domain/postvera/types";
 import { getDb, schema } from "@/infrastructure/db/client";
@@ -129,12 +129,16 @@ export function upsertConnection(
   return connection;
 }
 
-export async function disconnectConnection(state: PostveraState, actor: ActorContext, connectionId: string) {
+/**
+ * Mark a connection disconnected in the aggregate. The credential row is
+ * deleted by the caller only after the aggregate persist succeeds, so a
+ * state_conflict cannot strand a "connected" row without its credential.
+ */
+export function disconnectConnection(state: PostveraState, actor: ActorContext, connectionId: string) {
   const connection = state.connections.find((item) => item.id === connectionId);
   if (!connection) throw new PostveraError("not_found", "Connection not found", 404);
   requirePermission(actor, "social.disconnect", connection.workspaceId);
   connection.status = "disconnected";
-  await deleteCredential(actor, connectionId);
   for (const publication of state.publications.filter(
     (item) => item.socialConnectionId === connectionId && item.status === "scheduled",
   )) {
@@ -193,23 +197,24 @@ export async function consumeOauthState(
     return { workspaceId };
   }
   const db = getDb();
+  // Atomic single-use claim: exactly one concurrent callback consumes the
+  // state; the loser matches no row and is rejected.
   const [row] = await db
-    .select()
-    .from(schema.postveraOauthStates)
-    .where(eq(schema.postveraOauthStates.stateHash, stateHash));
-  if (
-    !row ||
-    row.usedAt ||
-    row.expiresAt < new Date() ||
-    row.platform !== platform ||
-    row.userId !== actor.userId ||
-    row.organizationId !== actor.organizationId
-  ) {
-    throw new PostveraError("invalid_oauth_state", "OAuth state expired or mismatched", 400);
-  }
-  await db
     .update(schema.postveraOauthStates)
     .set({ usedAt: new Date() })
-    .where(eq(schema.postveraOauthStates.id, row.id));
+    .where(
+      and(
+        eq(schema.postveraOauthStates.stateHash, stateHash),
+        isNull(schema.postveraOauthStates.usedAt),
+        gt(schema.postveraOauthStates.expiresAt, new Date()),
+        eq(schema.postveraOauthStates.platform, platform),
+        eq(schema.postveraOauthStates.userId, actor.userId),
+        eq(schema.postveraOauthStates.organizationId, actor.organizationId),
+      ),
+    )
+    .returning();
+  if (!row) {
+    throw new PostveraError("invalid_oauth_state", "OAuth state expired or mismatched", 400);
+  }
   return { workspaceId: row.workspaceId };
 }

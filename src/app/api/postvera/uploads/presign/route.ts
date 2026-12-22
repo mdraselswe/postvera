@@ -2,7 +2,12 @@ import { z } from "zod";
 import { PostveraError } from "@/domain/postvera/permissions";
 import { resolveActor } from "@/features/postvera/server/actor";
 import { createMediaRecord } from "@/features/postvera/server/content-service";
-import { loadState, persistState, scopedState } from "@/features/postvera/server/service";
+import {
+  isStateConflict,
+  loadStateWithRevision,
+  persistState,
+  scopedState,
+} from "@/features/postvera/server/service";
 import { presignUpload } from "@/infrastructure/storage/storage";
 import { assertMutationRequest } from "@/features/postvera/server/request-guard";
 
@@ -25,18 +30,30 @@ export async function POST(request: Request) {
     assertMutationRequest(request, "postvera-upload", 60);
     const actor = await resolveActor(request);
     const input = schema.parse(await request.json());
-    const state = await loadState(actor);
-    const media = createMediaRecord(state, actor, input);
-    const upload = await presignUpload({
-      storageKey: media.storageKey,
-      mimeType: media.mimeType,
-      sizeBytes: media.sizeBytes,
-    });
-    await persistState(actor, state);
-    return Response.json(
-      { media, upload, state: scopedState(state, actor), actor },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    // Append-only media record: on a concurrent write, reload and recreate
+    // (fresh id/storage key + presign) instead of failing the upload or
+    // overwriting the concurrent change.
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { state, revision } = await loadStateWithRevision(actor);
+      const media = createMediaRecord(state, actor, input);
+      const upload = await presignUpload({
+        storageKey: media.storageKey,
+        mimeType: media.mimeType,
+        sizeBytes: media.sizeBytes,
+      });
+      try {
+        const newRevision = await persistState(actor, state, revision);
+        return Response.json(
+          { media, upload, state: scopedState(state, actor), actor, revision: newRevision },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      } catch (error) {
+        if (!isStateConflict(error)) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError;
   } catch (error) {
     if (error instanceof Error && error.message.includes("bail out of prerendering")) throw error;
     if (error instanceof PostveraError)

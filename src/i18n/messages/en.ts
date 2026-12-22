@@ -132,6 +132,8 @@ export const en = {
   "app.tone": "Tone",
   "app.save": "Save",
   "app.saved": "Saved",
+  "app.stateConflict":
+    "Someone else changed this data while you were working. We refreshed it — your typed input is still here, please review and save again.",
   "app.onboarding": "Create your agency or business organization to continue.",
   "app.signIn": "Sign in",
   "app.signUp": "Create account",

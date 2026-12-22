@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PostveraError } from "@/domain/postvera/permissions";
+import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
 import type { ActorContext, PostveraState } from "@/domain/postvera/types";
 import {
   archiveMedia,
@@ -19,8 +19,15 @@ import {
   scheduleContent,
   upsertPostingSlot,
 } from "./schedule-service";
-import { cancelPublication, processDuePublications, retryPublication } from "./publishing-service";
 import {
+  cancelPublication,
+  claimPublications,
+  persistPublishingOutcome,
+  processDuePublications,
+  retryPublication,
+} from "./publishing-service";
+import {
+  deleteCredential,
   disconnectConnection,
   loadCredential,
   storeCredential,
@@ -37,10 +44,13 @@ import {
 } from "./invitation-service";
 import {
   createWorkspace,
-  loadState,
+  isStateConflict,
+  loadStateWithRevision,
   markNotificationsRead,
+  mergeInvitationDelivery,
   persistState,
   scopedState,
+  stateConflictError,
   updateBrandKit,
   updateWorkspace,
 } from "./service";
@@ -241,16 +251,85 @@ export const actionSchema = z.discriminatedUnion("type", [
 
 export type PostveraAction = z.infer<typeof actionSchema>;
 
+/**
+ * Concurrency classes (docs/adr/0009):
+ * - Strict actions (edits, schedules, approvals, invites, …) require the
+ *   client's expectedRevision to still be current; a stale client gets
+ *   409 state_conflict before anything mutates, and the persist CAS
+ *   catches races during the mutation. Nothing is partially written.
+ * - Retryable actions are append-only/idempotent (notification receipts,
+ *   comments, media completion, health refresh): on conflict they reload
+ *   and re-execute against fresh state instead of failing the user.
+ * - Publishing actions claim rows atomically, call the provider outside
+ *   any lock, and merge the outcome onto fresh state on conflict.
+ */
+const RETRYABLE_ACTIONS: ReadonlySet<PostveraAction["type"]> = new Set([
+  "notification.read",
+  "notification.read_all",
+  "content.comment",
+  "media.complete",
+  "social.health",
+]);
+
+function parseActionEnvelope(raw: unknown): { expectedRevision?: number; payload: unknown } {
+  if (raw && typeof raw === "object" && "expectedRevision" in raw) {
+    const { expectedRevision, ...payload } = raw as Record<string, unknown>;
+    if (typeof expectedRevision !== "number" || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      throw new PostveraError("invalid_revision", "expectedRevision must be a non-negative integer", 400);
+    }
+    return { expectedRevision, payload };
+  }
+  return { payload: raw };
+}
+
 export async function runAction(actor: ActorContext, raw: unknown, options: { origin?: string | null } = {}) {
-  const action = actionSchema.parse(raw);
+  const { expectedRevision, payload } = parseActionEnvelope(raw);
+  const action = actionSchema.parse(payload);
   if (action.type === "organization.onboard") {
     return onboardOrganization(actor, action);
   }
   if (!actor.organizationId) {
     throw new PostveraError("onboarding_required", "Create an organization first", 409);
   }
-  const state: PostveraState = await loadState(actor);
+  if (action.type === "publishing.process_due" || action.type === "publication.retry") {
+    return runPublishingAction(actor, action);
+  }
+  if (RETRYABLE_ACTIONS.has(action.type)) {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        return await executeAction(actor, action, options, null);
+      } catch (error) {
+        if (!isStateConflict(error)) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+  if (expectedRevision === undefined) {
+    throw new PostveraError("revision_required", "expectedRevision is required; reload state and retry", 400);
+  }
+  return executeAction(actor, action, options, expectedRevision);
+}
+
+async function executeAction(
+  actor: ActorContext,
+  action: Exclude<PostveraAction, { type: "organization.onboard" }>,
+  options: { origin?: string | null },
+  expectedRevision: number | null,
+) {
+  const loaded = await loadStateWithRevision(actor);
+  if (expectedRevision !== null && expectedRevision !== loaded.revision) {
+    throw stateConflictError();
+  }
+  const state: PostveraState = loaded.state;
+  let currentRevision = loaded.revision;
+  let finalState = state;
   let result: unknown;
+  // Side effects that must only happen once the aggregate persist has
+  // committed (credential delete/store), never on a conflicted write.
+  const afterPersist: (() => Promise<void>)[] = [];
+  let alreadyPersisted = false;
   switch (action.type) {
     case "workspace.create":
       result = createWorkspace(state, actor, action);
@@ -279,10 +358,11 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
           : resendInvitation(state, actor, action.invitationId);
       // Persist first so an emailed token always resolves; delivery status
       // is recorded by the generic persist after dispatch.
-      await persistState(actor, state);
+      currentRevision = await persistState(actor, state, currentRevision);
       const workspace = invitation.workspaceId
         ? state.workspaces.find((item) => item.id === invitation.workspaceId)
         : undefined;
+      const auditIdsBefore = new Set(state.auditLogs.map((log) => log.id));
       const { devAcceptUrl } = await dispatchInvitationEmail({
         actor,
         state,
@@ -291,6 +371,29 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
         locale: action.locale ?? workspace?.locale ?? "bn",
         origin: options.origin ?? null,
       });
+      // The email is already sent, so the delivery outcome must land even
+      // if a concurrent write committed during dispatch: merge just the
+      // delivery fields onto fresh state instead of failing the invite.
+      try {
+        currentRevision = await persistState(actor, state, currentRevision);
+      } catch (error) {
+        if (!isStateConflict(error)) throw error;
+        const deliveryAudit = state.auditLogs.filter((log) => !auditIdsBefore.has(log.id));
+        let merged = false;
+        for (let attempt = 0; attempt < 5 && !merged; attempt += 1) {
+          const fresh = await loadStateWithRevision(actor);
+          mergeInvitationDelivery(fresh.state, invitation, deliveryAudit);
+          try {
+            currentRevision = await persistState(actor, fresh.state, fresh.revision);
+            finalState = fresh.state;
+            merged = true;
+          } catch (mergeError) {
+            if (!isStateConflict(mergeError)) throw mergeError;
+          }
+        }
+        if (!merged) throw error;
+      }
+      alreadyPersisted = true;
       result = {
         invitation: publicInvitation(invitation),
         delivery: {
@@ -379,11 +482,9 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
       result = upsertPostingSlot(state, actor, action);
       break;
     case "publishing.process_due":
-      result = await processDuePublications(state, actor);
-      break;
     case "publication.retry":
-      result = await retryPublication(state, actor, action.publicationId);
-      break;
+      // Handled by runPublishingAction before executeAction is reached.
+      throw new PostveraError("invalid_state", "Publishing action misrouted", 500);
     case "plan.update": {
       if (actor.role !== "platform_admin") {
         throw new PostveraError("forbidden", "Plan changes require platform admin", 403);
@@ -402,7 +503,8 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
       break;
     }
     case "social.disconnect":
-      result = await disconnectConnection(state, actor, action.connectionId);
+      result = disconnectConnection(state, actor, action.connectionId);
+      afterPersist.push(() => deleteCredential(actor, action.connectionId));
       break;
     case "social.health": {
       const connection = state.connections.find((item) => item.id === action.connectionId);
@@ -424,7 +526,9 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
         displayName: `Demo ${action.platform}`,
         mode: "fake",
       });
-      await storeCredential(actor, connection.id, action.workspaceId, "demo-token-not-real");
+      afterPersist.push(() =>
+        storeCredential(actor, connection.id, action.workspaceId, "demo-token-not-real"),
+      );
       result = connection;
       break;
     }
@@ -447,16 +551,102 @@ export async function runAction(actor: ActorContext, raw: unknown, options: { or
       });
       break;
   }
-  await persistState(actor, state);
-  return { result, state: scopedState(state, actor), actor };
+  if (!alreadyPersisted) {
+    currentRevision = await persistState(actor, state, currentRevision);
+  }
+  for (const hook of afterPersist) await hook();
+  return { result, state: scopedState(finalState, actor), actor, revision: currentRevision };
+}
+
+// Demo publishing is serialized in-process: the demo aggregate has no row
+// claims, so two concurrent process_due calls must not both call the fake
+// connector for the same publication. DB mode claims rows instead and
+// needs no lock (worker and web processes included).
+let demoPublishingQueue: Promise<unknown> = Promise.resolve();
+function withDemoPublishingLock<T>(run: () => Promise<T>): Promise<T> {
+  const next = demoPublishingQueue.then(run, run);
+  demoPublishingQueue = next.catch(() => undefined);
+  return next;
+}
+
+async function runPublishingAction(
+  actor: ActorContext,
+  action: Extract<PostveraAction, { type: "publishing.process_due" | "publication.retry" }>,
+) {
+  if (actor.demo) return withDemoPublishingLock(() => runPublishingActionInner(actor, action));
+  return runPublishingActionInner(actor, action);
+}
+
+async function runPublishingActionInner(
+  actor: ActorContext,
+  action: Extract<PostveraAction, { type: "publishing.process_due" | "publication.retry" }>,
+) {
+  let loaded = await loadStateWithRevision(actor);
+  let claimedIds = new Set<string>();
+  if (action.type === "publishing.process_due") {
+    const now = new Date();
+    const dueIds = loaded.state.publications
+      .filter((item) => {
+        if (item.status !== "scheduled" || new Date(item.scheduledAtUtc) > now) return false;
+        try {
+          requirePermission(actor, "publishing.retry", item.workspaceId);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .map((item) => item.id);
+    const claimed = await claimPublications(actor, dueIds, ["scheduled"]);
+    if (!actor.demo && claimed.length > 0) {
+      claimedIds = new Set(claimed);
+      loaded = await loadStateWithRevision(actor);
+    }
+  } else {
+    const publication = loaded.state.publications.find((item) => item.id === action.publicationId);
+    if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
+    requirePermission(actor, "publishing.retry", publication.workspaceId);
+    if (!["failed", "held", "paused"].includes(publication.status)) {
+      throw new PostveraError("invalid_state", "Only failed/held/paused publications can retry", 409);
+    }
+    const lastAttempt = loaded.state.attempts.find((item) => item.publicationId === publication.id);
+    if (lastAttempt?.status === "uncertain") {
+      throw new PostveraError(
+        "reconcile_required",
+        "Provider outcome is uncertain; reconcile before retry to avoid duplicates",
+        409,
+      );
+    }
+    const claimed = await claimPublications(actor, [publication.id], ["failed", "held", "paused"]);
+    if (claimed.length === 0) {
+      throw new PostveraError("already_claimed", "Publication is already being processed", 409);
+    }
+    if (!actor.demo) {
+      claimedIds = new Set(claimed);
+      loaded = await loadStateWithRevision(actor);
+    }
+  }
+  const before = structuredClone(loaded.state);
+  const result =
+    action.type === "publishing.process_due"
+      ? await processDuePublications(loaded.state, actor, new Date(), claimedIds)
+      : await retryPublication(loaded.state, actor, action.publicationId, {
+          claimed: claimedIds.has(action.publicationId),
+        });
+  const persisted = await persistPublishingOutcome(actor, before, loaded.state, loaded.revision);
+  return {
+    result,
+    state: scopedState(persisted.state, actor),
+    actor,
+    revision: persisted.revision,
+  };
 }
 
 export async function getStateForActor(actor: ActorContext) {
   if (!actor.organizationId) {
-    return { actor, onboardingRequired: true, state: null };
+    return { actor, onboardingRequired: true, state: null, revision: null };
   }
-  const state = await loadState(actor);
-  return { actor, onboardingRequired: false, state: scopedState(state, actor) };
+  const { state, revision } = await loadStateWithRevision(actor);
+  return { actor, onboardingRequired: false, state: scopedState(state, actor), revision };
 }
 
 async function onboardOrganization(
@@ -488,8 +678,12 @@ async function onboardOrganization(
     role: action.organizationType === "agency" ? "agency_owner" : "business_owner",
     workspaceIds: [],
   };
-  const state: PostveraState = actor.demo
-    ? await loadState(actor)
+  // DB onboarding creates the aggregate at revision 1 (expectedRevision 0:
+  // a concurrent onboarding of the same organization conflicts instead of
+  // overwriting). Demo onboarding CASes the shared demo revision.
+  const demoLoaded = actor.demo ? await loadStateWithRevision(actor) : null;
+  const state: PostveraState = demoLoaded
+    ? demoLoaded.state
     : {
         organizations: [],
         workspaces: [],
@@ -548,6 +742,11 @@ async function onboardOrganization(
     createdAt: nowIso(),
   });
   audit(state, onboardedActor, "organization.onboarded", "organization", action.organizationId);
-  await persistState(onboardedActor, state);
-  return { result: workspace, state: scopedState(state, onboardedActor), actor: onboardedActor };
+  const revision = await persistState(onboardedActor, state, demoLoaded?.revision ?? 0);
+  return {
+    result: workspace,
+    state: scopedState(state, onboardedActor),
+    actor: onboardedActor,
+    revision,
+  };
 }

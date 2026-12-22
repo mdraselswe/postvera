@@ -2,7 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import type { ActorContext, PostveraState } from "@/domain/postvera/types";
+import { useT } from "@/i18n/client";
 import {
   ALL_WORKSPACES,
   filterStateByWorkspace,
@@ -15,6 +17,13 @@ export interface StateResponse {
   actor: ActorContext;
   onboardingRequired: boolean;
   state: PostveraState | null;
+  /** Aggregate revision this state was read at; sent back on actions. */
+  revision: number | null;
+}
+
+/** Error thrown by act() on a 409 state_conflict (already toasted+refreshed). */
+export class StateConflictError extends Error {
+  readonly code = "state_conflict";
 }
 
 export interface PostveraContextValue {
@@ -86,6 +95,7 @@ async function fetchState(actorId: string): Promise<StateResponse> {
  * validated against authorized workspaces) and search highlighting.
  */
 export function PostveraStateProvider({ children }: { children: ReactNode }) {
+  const t = useT();
   const pathname = usePathname();
   const [data, setData] = useState<StateResponse | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -208,10 +218,29 @@ export function PostveraStateProvider({ children }: { children: ReactNode }) {
         "Content-Type": "application/json",
         "x-postvera-demo-actor": actorId,
       },
-      body: JSON.stringify(payload),
+      // Optimistic concurrency: the server rejects strict actions based on
+      // a stale revision with 409 state_conflict instead of overwriting.
+      body: JSON.stringify(
+        data?.revision === null || data?.revision === undefined
+          ? payload
+          : { ...payload, expectedRevision: data.revision },
+      ),
     });
-    const body = (await response.json()) as StateResponse & { result?: unknown; error?: string };
-    if (!response.ok) throw new Error(body.error ?? "Action failed");
+    const body = (await response.json()) as StateResponse & {
+      result?: unknown;
+      error?: string;
+      code?: string;
+    };
+    if (!response.ok) {
+      if (response.status === 409 && body.code === "state_conflict") {
+        // Refresh to the winning state and tell the user; form inputs are
+        // local component state, so nothing they typed is lost.
+        toast.error(t("app.stateConflict"), { id: "postvera-state-conflict" });
+        await load(actorId);
+        throw new StateConflictError(t("app.stateConflict"));
+      }
+      throw new Error(body.error ?? "Action failed");
+    }
     const normalized = { ...body, onboardingRequired: body.onboardingRequired ?? false };
     setData(normalized);
     setErrorStatus(null);

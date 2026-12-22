@@ -14,8 +14,64 @@ import type {
   PostveraRole,
   PostveraState,
 } from "@/domain/postvera/types";
-import { getDb, schema } from "@/infrastructure/db/client";
+import { getDb, schema, type PostveraDb } from "@/infrastructure/db/client";
 import { createDemoState, DEMO_ACTORS } from "./seed";
+
+/**
+ * Whole-aggregate optimistic concurrency (docs/adr/0009). The organization
+ * aggregate is loaded, mutated in memory and persisted as scoped upserts, so
+ * every persist compare-and-swaps the organization's revision row first,
+ * inside the same transaction: a writer based on a stale revision gets a
+ * 409 `state_conflict` and writes nothing, instead of silently overwriting
+ * a concurrent edit/schedule/approval/worker update. Direct writers of
+ * aggregate rows bump the revision first in their transaction (see
+ * bumpAggregateRevision), which also serializes them against persists.
+ */
+export const STATE_CONFLICT_CODE = "state_conflict";
+
+export function stateConflictError(): PostveraError {
+  return new PostveraError(
+    STATE_CONFLICT_CODE,
+    "This data changed while you were working. Refresh and try again.",
+    409,
+  );
+}
+
+export function isStateConflict(error: unknown): boolean {
+  return error instanceof PostveraError && error.code === STATE_CONFLICT_CODE;
+}
+
+export type DbTx = Parameters<Parameters<PostveraDb["transaction"]>[0]>[0];
+
+/**
+ * Bump an organization's aggregate revision inside a direct writer's
+ * transaction. Call this BEFORE touching any aggregate row: the revision
+ * row lock then orders this writer against aggregate persists (which CAS
+ * the same row first), so neither can clobber or resurrect the other's
+ * rows and the lock order can never deadlock. Returns the new revision.
+ */
+export async function bumpAggregateRevision(tx: DbTx, organizationId: string): Promise<number> {
+  const [row] = await tx
+    .insert(schema.postveraAggregateRevisions)
+    .values({ organizationId, revision: 1 })
+    .onConflictDoUpdate({
+      target: schema.postveraAggregateRevisions.organizationId,
+      set: {
+        revision: sql`${schema.postveraAggregateRevisions.revision} + 1`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ revision: schema.postveraAggregateRevisions.revision });
+  if (!row) throw stateConflictError();
+  return row.revision;
+}
+
+/** Bump several organizations in sorted order (deadlock-free lock order). */
+export async function bumpAggregateRevisions(tx: DbTx, organizationIds: Iterable<string>): Promise<void> {
+  for (const organizationId of [...new Set(organizationIds)].sort()) {
+    await bumpAggregateRevision(tx, organizationId);
+  }
+}
 
 export const id = (prefix: string) => `${prefix}-${randomUUID()}`;
 export const nowIso = () => new Date().toISOString();
@@ -28,13 +84,32 @@ export const slugify = (value: string) =>
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 // Demo state lives in-process only. It is never used outside local demo mode.
-const globalDemo = globalThis as typeof globalThis & { __postveraDemoState?: PostveraState };
+// It mirrors the DB aggregate contract: loads hand out a clone, persists
+// compare-and-swap a revision counter and replace the stored state, so two
+// concurrent demo requests based on the same revision behave exactly like
+// DB mode (one wins, the other gets state_conflict, nothing half-applies).
+// The demo aggregate spans every demo organization in one object, so its
+// revision is a single counter rather than per-organization.
+const globalDemo = globalThis as typeof globalThis & {
+  __postveraDemoState?: PostveraState;
+  __postveraDemoRevision?: number;
+};
 export function demoState(): PostveraState {
   globalDemo.__postveraDemoState ??= createDemoState();
   return globalDemo.__postveraDemoState;
 }
+export function demoRevision(): number {
+  globalDemo.__postveraDemoRevision ??= 1;
+  return globalDemo.__postveraDemoRevision;
+}
+/** Direct demo writers (invitation accept) bump like DB direct writers. */
+export function bumpDemoRevision(): number {
+  globalDemo.__postveraDemoRevision = demoRevision() + 1;
+  return globalDemo.__postveraDemoRevision;
+}
 export function resetDemoState(): PostveraState {
   globalDemo.__postveraDemoState = createDemoState();
+  globalDemo.__postveraDemoRevision = 1;
   return globalDemo.__postveraDemoState;
 }
 
@@ -568,15 +643,79 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
   return state;
 }
 
+/** Current aggregate revision for an organization (0 = not created yet). */
+export async function loadDbRevision(organizationId: string): Promise<number> {
+  const db = getDb();
+  const [row] = await db
+    .select({ revision: schema.postveraAggregateRevisions.revision })
+    .from(schema.postveraAggregateRevisions)
+    .where(eq(schema.postveraAggregateRevisions.organizationId, organizationId));
+  return row?.revision ?? 0;
+}
+
+/**
+ * Load state together with the revision it was read at. The revision is
+ * read before the rows and re-checked after: if a writer committed during
+ * the load, reload so the returned pair is consistent (a persist based on
+ * it then only conflicts on a genuinely newer write, never on load skew).
+ */
+export async function loadDbStateWithRevision(
+  actor: ActorContext,
+): Promise<{ state: PostveraState; revision: number }> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const revision = await loadDbRevision(actor.organizationId);
+    const state = await loadDbState(actor);
+    if ((await loadDbRevision(actor.organizationId)) === revision) {
+      return { state, revision };
+    }
+  }
+  const revision = await loadDbRevision(actor.organizationId);
+  return { state: await loadDbState(actor), revision };
+}
+
 /**
  * Persist the actor organization's aggregate in one transaction.
  * Pilot-scale upsert sync: domain service remains the single writer and
  * every row is organization/workspace scoped before it reaches here.
+ *
+ * The first statement compare-and-swaps the aggregate revision: if any
+ * other writer (user action, worker, invitation accept, deletion) has
+ * committed since `expectedRevision` was loaded, this throws
+ * state_conflict and the transaction writes nothing. expectedRevision 0
+ * means "aggregate must not exist yet" (onboarding) and creates revision 1.
+ * Returns the new revision.
  */
-export async function persistDbState(actor: ActorContext, state: PostveraState): Promise<void> {
+export async function persistDbState(
+  actor: ActorContext,
+  state: PostveraState,
+  expectedRevision: number,
+): Promise<number> {
   const db = getDb();
   const scoped = scopedState(state, actor);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    let revision: number;
+    if (expectedRevision === 0) {
+      const [created] = await tx
+        .insert(schema.postveraAggregateRevisions)
+        .values({ organizationId: actor.organizationId, revision: 1 })
+        .onConflictDoNothing({ target: schema.postveraAggregateRevisions.organizationId })
+        .returning({ revision: schema.postveraAggregateRevisions.revision });
+      if (!created) throw stateConflictError();
+      revision = created.revision;
+    } else {
+      const [updated] = await tx
+        .update(schema.postveraAggregateRevisions)
+        .set({ revision: expectedRevision + 1, updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.postveraAggregateRevisions.organizationId, actor.organizationId),
+            eq(schema.postveraAggregateRevisions.revision, expectedRevision),
+          ),
+        )
+        .returning({ revision: schema.postveraAggregateRevisions.revision });
+      if (!updated) throw stateConflictError();
+      revision = updated.revision;
+    }
     for (const org of scoped.organizations) {
       await tx
         .insert(schema.postveraOrganizations)
@@ -690,7 +829,12 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraMediaAssets)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraMediaAssets.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraMediaAssets.id,
+          set: values,
+          // Archived is terminal for a media row; never resurrect it.
+          setWhere: sql`${schema.postveraMediaAssets.status} <> 'archived' or excluded.status = 'archived'`,
+        });
     }
     for (const period of scoped.packagePeriods) {
       const values = {
@@ -712,7 +856,12 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraContents)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraContents.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraContents.id,
+          set: values,
+          // Content edits bump `version`; a lower version is always stale.
+          setWhere: sql`excluded.version >= ${schema.postveraContents.version}`,
+        });
     }
     for (const variant of scoped.variants) {
       const { mediaIds, ...rest } = variant;
@@ -721,7 +870,7 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         scheduledAtUtc: variant.scheduledAtUtc ? new Date(variant.scheduledAtUtc) : null,
         updatedAt: new Date(),
       };
-      await tx
+      const [writtenVariant] = await tx
         .insert(schema.postveraContentVariants)
         .values(values)
         .onConflictDoUpdate({
@@ -730,7 +879,11 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
           // Never re-link a variant to a connection tombstoned by data
           // deletion from a stale aggregate snapshot.
           setWhere: sql`excluded.social_connection_id is null or not exists (select 1 from postvera_social_connections c where c.id = excluded.social_connection_id and c.status = 'revoked')`,
-        });
+        })
+        .returning({ id: schema.postveraContentVariants.id });
+      // Only rewrite the media list when the variant row itself was
+      // written; a guard-skipped variant keeps its stored media order.
+      if (!writtenVariant) continue;
       await tx
         .delete(schema.postveraContentVariantMedia)
         .where(eq(schema.postveraContentVariantMedia.variantId, variant.id));
@@ -761,9 +914,10 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         .onConflictDoUpdate({
           target: schema.postveraPublications.id,
           set: values,
-          // Cancelled is terminal (incl. data-deletion cancels): a stale
-          // aggregate must never move a publication back to scheduled.
-          setWhere: sql`${schema.postveraPublications.status} <> 'cancelled' or excluded.status = 'cancelled'`,
+          // Cancelled/published/sent_to_inbox are terminal (incl.
+          // data-deletion cancels): a stale aggregate must never move a
+          // publication out of a terminal status.
+          setWhere: sql`${schema.postveraPublications.status} not in ('cancelled', 'published', 'sent_to_inbox') or excluded.status = ${schema.postveraPublications.status}`,
         });
     }
     for (const comment of scoped.comments) {
@@ -801,6 +955,9 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         .onConflictDoUpdate({
           target: schema.postveraOutboxEvents.id,
           set: { status: event.status },
+          // The worker marks events dispatched directly; a stale aggregate
+          // must never move one back to pending (double dispatch).
+          setWhere: sql`${schema.postveraOutboxEvents.status} <> 'dispatched' or excluded.status = 'dispatched'`,
         });
     }
     for (const content of scoped.contents.filter((item) =>
@@ -848,6 +1005,8 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
             retryable: attempt.retryable,
             finishedAt: attempt.finishedAt ? new Date(attempt.finishedAt) : null,
           },
+          // A finished attempt never goes back to started.
+          setWhere: sql`${schema.postveraPublicationAttempts.status} = 'started' or excluded.status <> 'started'`,
         });
     }
     // Connections persist from the unscoped state: scopedState strips the
@@ -879,15 +1038,41 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         .values({ ...log, createdAt: new Date(log.createdAt) })
         .onConflictDoNothing();
     }
+    return revision;
   });
 }
 
-export async function loadState(actor: ActorContext): Promise<PostveraState> {
-  return actor.demo ? demoState() : loadDbState(actor);
+/**
+ * Load a detached copy of the aggregate plus its revision. Demo loads are
+ * clones: mutating the returned state never leaks into the stored demo
+ * aggregate until persistState compare-and-swaps it back in.
+ */
+export async function loadStateWithRevision(
+  actor: ActorContext,
+): Promise<{ state: PostveraState; revision: number }> {
+  if (actor.demo) return { state: structuredClone(demoState()), revision: demoRevision() };
+  return loadDbStateWithRevision(actor);
 }
 
-export async function persistState(actor: ActorContext, state: PostveraState): Promise<void> {
-  if (!actor.demo) await persistDbState(actor, state);
+/** Read-only load (export, previews). Mutating callers must use the revision pair. */
+export async function loadState(actor: ActorContext): Promise<PostveraState> {
+  return (await loadStateWithRevision(actor)).state;
+}
+
+/**
+ * Persist a mutated aggregate based on `expectedRevision`. Throws
+ * state_conflict (409) without writing anything when another writer has
+ * committed in between. Returns the new revision.
+ */
+export async function persistState(
+  actor: ActorContext,
+  state: PostveraState,
+  expectedRevision: number,
+): Promise<number> {
+  if (!actor.demo) return persistDbState(actor, state, expectedRevision);
+  if (demoRevision() !== expectedRevision) throw stateConflictError();
+  globalDemo.__postveraDemoState = structuredClone(state);
+  return bumpDemoRevision();
 }
 
 export function assertDemoAllowed(): void {
@@ -1008,4 +1193,97 @@ export function updateBrandKit(
   Object.assign(kit, patch);
   audit(state, actor, "brand_kit.updated", "brand_kit", workspaceId, workspaceId);
   return kit;
+}
+
+/**
+ * Merge a finished publishing run's outcome onto a fresher aggregate.
+ *
+ * Publishing calls the provider outside any lock, so a user edit can commit
+ * while a post is in flight and the outcome persist then conflicts. The
+ * provider call must not be repeated, so instead of re-executing, only the
+ * rows/fields the run actually changed (diffed against `before`) are
+ * applied onto `fresh`: publication rows wholesale (the outcome record),
+ * attempt/quota/notification/audit rows appended by id, and for contents
+ * and connections only the status fields publishing owns — a concurrent
+ * caption/title edit in `fresh` is never reverted. Idempotent: merging
+ * the same outcome twice changes nothing the second time.
+ */
+export function mergePublishingOutcome(
+  fresh: PostveraState,
+  before: PostveraState,
+  after: PostveraState,
+): void {
+  const changed = <T extends { id: string }>(rows: T[], base: T[]): T[] =>
+    rows.filter((row) => {
+      const previous = base.find((item) => item.id === row.id);
+      return !previous || JSON.stringify(previous) !== JSON.stringify(row);
+    });
+  for (const publication of changed(after.publications, before.publications)) {
+    const target = fresh.publications.find((item) => item.id === publication.id);
+    if (target) Object.assign(target, structuredClone(publication));
+    else fresh.publications.push(structuredClone(publication));
+  }
+  for (const attempt of changed(after.attempts, before.attempts)) {
+    const target = fresh.attempts.find((item) => item.id === attempt.id);
+    if (target) Object.assign(target, structuredClone(attempt));
+    else fresh.attempts.unshift(structuredClone(attempt));
+  }
+  for (const content of changed(after.contents, before.contents)) {
+    const target = fresh.contents.find((item) => item.id === content.id);
+    if (target) {
+      target.status = content.status;
+      target.updatedAt = content.updatedAt;
+    }
+  }
+  for (const connection of changed(after.connections, before.connections)) {
+    const target = fresh.connections.find((item) => item.id === connection.id);
+    if (target && connection.status === "needs_reconnect") {
+      target.status = connection.status;
+    }
+  }
+  for (const entry of changed(after.quotaLedger, before.quotaLedger)) {
+    if (fresh.quotaLedger.some((item) => item.id === entry.id)) continue;
+    // Quota consume is once per content, whoever recorded it first.
+    if (
+      entry.type === "consume" &&
+      fresh.quotaLedger.some((item) => item.contentId === entry.contentId && item.type === "consume")
+    ) {
+      continue;
+    }
+    fresh.quotaLedger.push(structuredClone(entry));
+  }
+  for (const notification of changed(after.notifications, before.notifications)) {
+    if (!fresh.notifications.some((item) => item.id === notification.id)) {
+      fresh.notifications.unshift(structuredClone(notification));
+    }
+  }
+  for (const log of changed(after.auditLogs, before.auditLogs)) {
+    if (!fresh.auditLogs.some((item) => item.id === log.id)) {
+      fresh.auditLogs.unshift(structuredClone(log));
+    }
+  }
+}
+
+/**
+ * Merge invitation delivery outcome fields onto a fresher aggregate (the
+ * email dispatch happens between two persists; a concurrent edit in that
+ * window must not lose the delivery status, nor be overwritten by it).
+ */
+export function mergeInvitationDelivery(
+  fresh: PostveraState,
+  invitation: PostveraState["invitations"][number],
+  auditLogs: PostveraState["auditLogs"],
+): void {
+  const target = fresh.invitations.find((item) => item.id === invitation.id);
+  if (target) {
+    target.deliveryStatus = invitation.deliveryStatus;
+    target.deliveryProvider = invitation.deliveryProvider;
+    target.deliveryErrorCode = invitation.deliveryErrorCode;
+    target.lastSentAt = invitation.lastSentAt;
+  }
+  for (const log of auditLogs) {
+    if (!fresh.auditLogs.some((item) => item.id === log.id)) {
+      fresh.auditLogs.unshift(structuredClone(log));
+    }
+  }
 }

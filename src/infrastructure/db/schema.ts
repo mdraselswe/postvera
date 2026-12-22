@@ -142,6 +142,21 @@ export const postveraOrganizations = pgTable("postvera_organizations", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * Optimistic-concurrency revision for the whole organization aggregate.
+ * Every aggregate persist compare-and-swaps this row inside its transaction;
+ * every direct writer of aggregate rows (invitation accept, data deletion,
+ * worker claim/outbox) bumps it first in its transaction, which also makes
+ * the row the per-organization writer lock. See docs/adr/0009.
+ */
+export const postveraAggregateRevisions = pgTable("postvera_aggregate_revisions", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  revision: bigint("revision", { mode: "number" }).notNull().default(1),
+  updatedAt: updatedAt(),
+});
+
 export const postveraWorkspaces = pgTable(
   "postvera_workspaces",
   {

@@ -12,7 +12,7 @@ import {
   type DeletionCounts,
   type DeletionRequestView,
 } from "./deletion-service";
-import { hashToken, id } from "./service";
+import { bumpAggregateRevisions, hashToken, id } from "./service";
 
 /**
  * User account/data deletion. Flow: authenticated user confirms with typed
@@ -309,6 +309,15 @@ export async function executeAccountDeletion(
         .where(eq(schema.postveraDataDeletionRequests.id, request.id));
       return { status: "failed", counts: result };
     }
+
+    // Bump every affected organization's aggregate revision before
+    // touching aggregate rows: serializes against aggregate persists so a
+    // stale aggregate cannot resurrect deleted/anonymized rows. (Deleted
+    // organizations cascade their revision row away with the org row.)
+    await bumpAggregateRevisions(
+      tx,
+      memberships.map((membership) => membership.organizationId),
+    );
 
     // Sole-owner sole-member organizations: delete org + workspace data.
     for (const organizationId of guard.organizationsToDelete) {

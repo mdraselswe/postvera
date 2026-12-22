@@ -95,26 +95,33 @@ test.describe("app shell", () => {
         "Content-Type": "application/json",
         "x-postvera-demo-actor": "demo-agency-owner",
       };
-      const created = await fetch("/api/postvera/action", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          type: "content.create",
-          workspaceId: "ws-client-a",
-          title: contentTitle,
-          approvalMode: "notify",
-          variants: [{ platform: "facebook", caption: "bell" }],
-        }),
+      // Strict actions carry the aggregate revision; the parallel project
+      // sharing this demo server may bump it, so refresh and retry on 409.
+      const act = async (payload: Record<string, unknown>) => {
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const stateResponse = await fetch("/api/postvera/state", { headers });
+          const { revision } = (await stateResponse.json()) as { revision: number };
+          const response = await fetch("/api/postvera/action", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ ...payload, expectedRevision: revision }),
+          });
+          if (response.status !== 409) return response;
+        }
+        throw new Error("action kept conflicting");
+      };
+      const created = await act({
+        type: "content.create",
+        workspaceId: "ws-client-a",
+        title: contentTitle,
+        approvalMode: "notify",
+        variants: [{ platform: "facebook", caption: "bell" }],
       });
       const body = (await created.json()) as { result: { id: string } };
-      await fetch("/api/postvera/action", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          type: "content.schedule",
-          contentId: body.result.id,
-          scheduledAtUtc: new Date(Date.now() + 3_600_000).toISOString(),
-        }),
+      await act({
+        type: "content.schedule",
+        contentId: body.result.id,
+        scheduledAtUtc: new Date(Date.now() + 3_600_000).toISOString(),
       });
     }, title);
     await page.reload();
@@ -137,6 +144,54 @@ test.describe("app shell", () => {
     await expect(item.getByRole("button", { name: /Mark as read/ })).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
+  });
+
+  test("concurrent same-revision actions: one wins, the other gets 409 state_conflict", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/en/app/");
+    const outcome = await page.evaluate(async (stamp) => {
+      const headers = {
+        "Content-Type": "application/json",
+        "x-postvera-demo-actor": "demo-agency-owner",
+      };
+      // The parallel project may bump the shared demo revision between our
+      // state read and the pair firing (both 409); retry until the pair
+      // itself decides. Both succeeding is the failure this guards.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const stateResponse = await fetch("/api/postvera/state", { headers });
+        const { revision } = (await stateResponse.json()) as { revision: number };
+        const create = (title: string) =>
+          fetch("/api/postvera/action", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              type: "content.create",
+              workspaceId: "ws-client-a",
+              title,
+              approvalMode: "direct",
+              variants: [{ platform: "facebook", caption: title }],
+              expectedRevision: revision,
+            }),
+          });
+        const [a, b] = await Promise.all([
+          create(`Race ${stamp} A ${attempt}`),
+          create(`Race ${stamp} B ${attempt}`),
+        ]);
+        const statuses = [a.status, b.status].sort();
+        if (statuses[0] === 200 && statuses[1] === 409) {
+          const loser = a.status === 409 ? a : b;
+          const loserBody = (await loser.json()) as { code?: string };
+          return { statuses, code: loserBody.code ?? null };
+        }
+        if (statuses[0] === 200 && statuses[1] === 200) {
+          return { statuses, code: null };
+        }
+      }
+      return { statuses: [] as number[], code: null };
+    }, `${testInfo.project.name}-${Date.now()}`);
+    expect(outcome.statuses).toEqual([200, 409]);
+    expect(outcome.code).toBe("state_conflict");
   });
 
   test("shell fits 360px and passes axe in dark mode", async ({ page }) => {

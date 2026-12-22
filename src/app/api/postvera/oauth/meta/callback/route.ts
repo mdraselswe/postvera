@@ -6,7 +6,7 @@ import {
   storeCredential,
   upsertConnection,
 } from "@/features/postvera/server/connection-service";
-import { loadState, persistState } from "@/features/postvera/server/service";
+import { isStateConflict, loadStateWithRevision, persistState } from "@/features/postvera/server/service";
 import { hashMetaUserId } from "@/features/postvera/server/deletion-service";
 import { serverEnv } from "@/config/env";
 
@@ -19,7 +19,6 @@ export async function GET(request: NextRequest) {
     if (!code || !stateValue) throw new Error("Missing Meta OAuth code/state");
     const { workspaceId } = await consumeOauthState(actor, stateValue, "meta");
     const exchanged = await exchangeMetaCode(code);
-    const state = await loadState(actor);
     const expiresAt = exchanged.expiresInSeconds
       ? new Date(Date.now() + exchanged.expiresInSeconds * 1000).toISOString()
       : null;
@@ -28,37 +27,52 @@ export async function GET(request: NextRequest) {
     // Only the HMAC of the app-scoped user id is stored, so the signed
     // data-deletion callback can locate these connections later.
     const providerUserIdHash = hashMetaUserId(exchanged.metaUserId, secret);
-    const credentials: { id: string; token: string }[] = [];
-    for (const page of exchanged.pages) {
-      if (!page.accessToken) continue;
-      const facebook = upsertConnection(state, actor, {
-        workspaceId,
-        platform: "facebook",
-        externalAccountId: page.id,
-        providerUserIdHash,
-        displayName: page.name,
-        scopes: [...META_SCOPES],
-        tokenExpiresAt: expiresAt,
-        mode: "meta",
-      });
-      credentials.push({ id: facebook.id, token: page.accessToken });
-      if (page.instagramId) {
-        const instagram = upsertConnection(state, actor, {
+    // Upserts are idempotent by workspace/platform/account: on a
+    // concurrent write, reload and re-apply instead of overwriting it.
+    // The token exchange above is not repeated.
+    let credentials: { id: string; token: string }[] | null = null;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 5 && !credentials; attempt += 1) {
+      const { state, revision } = await loadStateWithRevision(actor);
+      const attemptCredentials: { id: string; token: string }[] = [];
+      for (const page of exchanged.pages) {
+        if (!page.accessToken) continue;
+        const facebook = upsertConnection(state, actor, {
           workspaceId,
-          platform: "instagram",
-          externalAccountId: page.instagramId,
+          platform: "facebook",
+          externalAccountId: page.id,
           providerUserIdHash,
-          displayName: page.instagramUsername ?? `${page.name} Instagram`,
-          username: page.instagramUsername,
+          displayName: page.name,
           scopes: [...META_SCOPES],
           tokenExpiresAt: expiresAt,
           mode: "meta",
         });
-        credentials.push({ id: instagram.id, token: page.accessToken });
+        attemptCredentials.push({ id: facebook.id, token: page.accessToken });
+        if (page.instagramId) {
+          const instagram = upsertConnection(state, actor, {
+            workspaceId,
+            platform: "instagram",
+            externalAccountId: page.instagramId,
+            providerUserIdHash,
+            displayName: page.instagramUsername ?? `${page.name} Instagram`,
+            username: page.instagramUsername,
+            scopes: [...META_SCOPES],
+            tokenExpiresAt: expiresAt,
+            mode: "meta",
+          });
+          attemptCredentials.push({ id: instagram.id, token: page.accessToken });
+        }
+      }
+      try {
+        // Connection rows must exist before credentials (FK), so persist first.
+        await persistState(actor, state, revision);
+        credentials = attemptCredentials;
+      } catch (error) {
+        if (!isStateConflict(error)) throw error;
+        lastError = error;
       }
     }
-    // Connection rows must exist before credentials (FK), so persist first.
-    await persistState(actor, state);
+    if (!credentials) throw lastError;
     for (const credential of credentials) {
       await storeCredential(actor, credential.id, workspaceId, credential.token);
     }

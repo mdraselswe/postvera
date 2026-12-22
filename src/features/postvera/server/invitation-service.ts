@@ -15,7 +15,17 @@ import { getAuth } from "@/infrastructure/auth/auth";
 import { getDb, schema } from "@/infrastructure/db/client";
 import { buildInvitationEmail } from "@/infrastructure/email/invitation";
 import { emailConfigured, sendEmail } from "@/infrastructure/email/send";
-import { audit, demoState, hashToken, id, nowIso, notify, stripInvitationTokenHash } from "./service";
+import {
+  audit,
+  bumpAggregateRevision,
+  bumpDemoRevision,
+  demoState,
+  hashToken,
+  id,
+  nowIso,
+  notify,
+  stripInvitationTokenHash,
+} from "./service";
 import { DEMO_ACTORS } from "./seed";
 
 /**
@@ -570,15 +580,20 @@ export async function previewInvitation(request: Request, token: string): Promis
   let status = invitation.status as InvitationPreview["status"];
   if (status === "pending" && invitation.expiresAt.getTime() <= Date.now()) {
     status = "expired";
-    await db
-      .update(schema.postveraInvitations)
-      .set({ status: "expired", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.postveraInvitations.id, invitation.id),
-          eq(schema.postveraInvitations.status, "pending"),
-        ),
-      );
+    // Direct aggregate write: bump the revision first so a concurrent
+    // aggregate persist cannot resurrect the pending invitation.
+    await db.transaction(async (tx) => {
+      await bumpAggregateRevision(tx, invitation.organizationId);
+      await tx
+        .update(schema.postveraInvitations)
+        .set({ status: "expired", updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.postveraInvitations.id, invitation.id),
+            eq(schema.postveraInvitations.status, "pending"),
+          ),
+        );
+    });
   }
   const [org] = await db
     .select()
@@ -642,6 +657,7 @@ export async function acceptInvitation(request: Request, token: string): Promise
           name: invitation.email.split("@")[0] ?? invitation.email,
         };
     const { alreadyAccepted } = acceptInvitationInState(state, token, user);
+    if (!alreadyAccepted) bumpDemoRevision();
     return {
       status: alreadyAccepted ? "already_accepted" : "accepted",
       organizationId: invitation.organizationId,
@@ -688,20 +704,26 @@ export async function acceptInvitation(request: Request, token: string): Promise
     throw new PostveraError("invitation_revoked", "This invitation was revoked", 410);
   }
   if (invitation.status === "expired" || invitation.expiresAt.getTime() <= Date.now()) {
-    await db
-      .update(schema.postveraInvitations)
-      .set({ status: "expired", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.postveraInvitations.id, invitation.id),
-          eq(schema.postveraInvitations.status, "pending"),
-        ),
-      );
+    await db.transaction(async (tx) => {
+      await bumpAggregateRevision(tx, invitation.organizationId);
+      await tx
+        .update(schema.postveraInvitations)
+        .set({ status: "expired", updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.postveraInvitations.id, invitation.id),
+            eq(schema.postveraInvitations.status, "pending"),
+          ),
+        );
+    });
     throw new PostveraError("invitation_expired", "This invitation has expired", 410);
   }
 
   const role = invitation.role as PostveraRole;
   await db.transaction(async (tx) => {
+    // Revision bump first: serializes against aggregate persists so a
+    // stale aggregate cannot overwrite the accepted invitation/member.
+    await bumpAggregateRevision(tx, invitation.organizationId);
     // Conditional claim: exactly one concurrent accept wins the token.
     const claimed = await tx
       .update(schema.postveraInvitations)

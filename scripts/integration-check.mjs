@@ -13,6 +13,9 @@ const TEST_PASSWORD = `Throwaway-${stamp}-password!`;
 
 function client() {
   let cookie = "";
+  // Aggregate revision last seen by this client; strict actions send it as
+  // expectedRevision exactly like the web UI does.
+  let revision = null;
   async function request(path, options = {}) {
     const response = await fetch(`${base}${path}`, {
       ...options,
@@ -47,12 +50,42 @@ function client() {
     } catch {
       body = text;
     }
+    if (body && typeof body === "object" && typeof body.revision === "number") {
+      revision = body.revision;
+    }
     return { status: response.status, body };
+  }
+  async function action(body, options = {}) {
+    const payload =
+      body.expectedRevision === undefined && revision !== null
+        ? { ...body, expectedRevision: revision }
+        : body;
+    const result = await request("/api/postvera/action", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    // Like the web UI: on a state conflict from another writer, refresh
+    // state and retry once — unless the caller pinned a revision on
+    // purpose (concurrency checks) or opted out.
+    if (
+      result.status === 409 &&
+      result.body?.code === "state_conflict" &&
+      body.expectedRevision === undefined &&
+      !options.noRetry
+    ) {
+      await request("/api/postvera/state");
+      return request("/api/postvera/action", {
+        method: "POST",
+        body: JSON.stringify({ ...body, expectedRevision: revision }),
+      });
+    }
+    return result;
   }
   return {
     get: (path) => request(path),
     post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
-    action: (body) => request("/api/postvera/action", { method: "POST", body: JSON.stringify(body) }),
+    action,
+    revision: () => revision,
   };
 }
 
@@ -319,6 +352,108 @@ assert(
   "invitee has no unread notifications after mark-all",
   inviteeFinal.state.notifications,
 );
+
+// --- Aggregate concurrency: same-revision writers, one wins, one 409s ---
+const ownerSecondSession = client();
+const ownerSignIn = await ownerSecondSession.post("/api/auth/sign-in/email", {
+  email: `integration-owner-${stamp}@example.test`,
+  password: TEST_PASSWORD,
+});
+assert(ownerSignIn.status === 200, "owner second session sign-in", ownerSignIn);
+await owner.get("/api/postvera/state");
+await ownerSecondSession.get("/api/postvera/state");
+assert(
+  owner.revision() !== null && owner.revision() === ownerSecondSession.revision(),
+  "both sessions read the same aggregate revision",
+  { a: owner.revision(), b: ownerSecondSession.revision() },
+);
+const sharedRevision = owner.revision();
+const concurrentCreate = (c, title) =>
+  c.action({
+    type: "content.create",
+    workspaceId: workspaceA.id,
+    title,
+    approvalMode: "direct",
+    variants: [{ platform: "facebook", caption: title }],
+    expectedRevision: sharedRevision,
+  });
+const concurrentResults = await Promise.all([
+  concurrentCreate(owner, "Concurrent integration A"),
+  concurrentCreate(ownerSecondSession, "Concurrent integration B"),
+]);
+assert(
+  concurrentResults
+    .map((r) => r.status)
+    .sort()
+    .join(",") === "200,409",
+  "concurrent same-revision creates: one 200, one 409",
+  concurrentResults,
+);
+const conflicted = concurrentResults.find((r) => r.status === 409);
+assert(conflicted.body.code === "state_conflict", "loser gets state_conflict code", conflicted);
+state = (await owner.get("/api/postvera/state")).body;
+const concurrentTitles = state.state.contents
+  .map((c) => c.title)
+  .filter((title) => title.startsWith("Concurrent integration"));
+assert(concurrentTitles.length === 1, "only the winning create persisted", concurrentTitles);
+const loserTitle =
+  concurrentTitles[0] === "Concurrent integration A"
+    ? "Concurrent integration B"
+    : "Concurrent integration A";
+const loserRetry = await owner.action({
+  type: "content.create",
+  workspaceId: workspaceA.id,
+  title: loserTitle,
+  approvalMode: "direct",
+  variants: [{ platform: "facebook", caption: loserTitle }],
+});
+assert(loserRetry.status === 200, "loser retries with fresh revision", loserRetry);
+state = (await owner.get("/api/postvera/state")).body;
+assert(
+  state.state.contents.filter((c) => c.title.startsWith("Concurrent integration")).length === 2,
+  "both concurrent contents exist after retry",
+  state.state.contents.map((c) => c.title),
+);
+
+// Approval vs edit based on the same revision cannot both apply.
+await owner.get("/api/postvera/state");
+await ownerSecondSession.get("/api/postvera/state");
+const approvalRevision = owner.revision();
+const approvalVariant = state.state.variants.find((v) => v.contentId === approvalContent.body.result.id);
+const approvalRace = await Promise.all([
+  owner.action({
+    type: "content.approval",
+    contentId: approvalContent.body.result.id,
+    decision: "approved",
+    expectedRevision: approvalRevision,
+  }),
+  ownerSecondSession.action({
+    type: "variant.update",
+    variantId: approvalVariant.id,
+    caption: "Edited during approval",
+    expectedRevision: approvalRevision,
+  }),
+]);
+assert(
+  approvalRace
+    .map((r) => r.status)
+    .sort()
+    .join(",") === "200,409",
+  "approval vs edit race: one 200, one 409",
+  approvalRace,
+);
+
+// Notification read is retryable: a stale revision still marks read.
+state = (await owner.get("/api/postvera/state")).body;
+const unreadNotice = state.state.notifications.find((n) => !n.readAt);
+if (unreadNotice) {
+  const staleRead = await owner.action({
+    type: "notification.read",
+    notificationId: unreadNotice.id,
+    expectedRevision: 1,
+  });
+  assert(staleRead.status === 200, "stale notification.read retries instead of 409", staleRead);
+}
 
 // A second user with no membership must not see the first org's workspaces.
 const outsider = client();

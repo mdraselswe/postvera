@@ -4,7 +4,7 @@ import { serverEnv } from "@/config/env";
 import { PostveraError } from "@/domain/postvera/permissions";
 import type { PostveraState } from "@/domain/postvera/types";
 import { getDb, schema } from "@/infrastructure/db/client";
-import { hashToken, id } from "./service";
+import { bumpAggregateRevisions, hashToken, id } from "./service";
 
 /**
  * Data deletion: Meta signed callback + confirmation-code status lookup.
@@ -319,21 +319,40 @@ export async function executeMetaDataDeletion(
     // Locate connections: by granting-user hash, plus a legacy fallback if
     // a Facebook connection's external id is the user id itself. Page/IG
     // ids never equal the user id, and fake/TikTok rows are excluded.
+    const connectionFilter = and(
+      eq(schema.postveraSocialConnections.mode, "meta"),
+      or(
+        eq(schema.postveraSocialConnections.providerUserIdHash, subjectHash),
+        and(
+          eq(schema.postveraSocialConnections.platform, "facebook"),
+          eq(schema.postveraSocialConnections.externalAccountId, signed.userId),
+        ),
+      ),
+    );
+    // Discover affected organizations first and bump their aggregate
+    // revisions before locking any aggregate row: this serializes against
+    // aggregate persists (same lock order) so a stale aggregate cannot
+    // resurrect tombstoned connections/publications after deletion.
+    const discovered = await tx
+      .select({ workspaceId: schema.postveraSocialConnections.workspaceId })
+      .from(schema.postveraSocialConnections)
+      .where(connectionFilter);
+    if (discovered.length > 0) {
+      const discoveredWorkspaces = await tx
+        .select({ organizationId: schema.postveraWorkspaces.organizationId })
+        .from(schema.postveraWorkspaces)
+        .where(inArray(schema.postveraWorkspaces.id, [...new Set(discovered.map((row) => row.workspaceId))]));
+      await bumpAggregateRevisions(
+        tx,
+        discoveredWorkspaces.map((row) => row.organizationId),
+      );
+    }
+    // Re-run discovery under lock after the bump: connections committed by
+    // a persist that held the revision lock before us are now visible.
     const connections = await tx
       .select()
       .from(schema.postveraSocialConnections)
-      .where(
-        and(
-          eq(schema.postveraSocialConnections.mode, "meta"),
-          or(
-            eq(schema.postveraSocialConnections.providerUserIdHash, subjectHash),
-            and(
-              eq(schema.postveraSocialConnections.platform, "facebook"),
-              eq(schema.postveraSocialConnections.externalAccountId, signed.userId),
-            ),
-          ),
-        ),
-      )
+      .where(connectionFilter)
       .for("update");
     const connectionIds = connections.map((connection) => connection.id);
     const workspaceIds = [...new Set(connections.map((connection) => connection.workspaceId))];

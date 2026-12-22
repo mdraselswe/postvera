@@ -2,8 +2,12 @@ import { and, eq, lte } from "drizzle-orm";
 import type { ActorContext } from "../src/domain/postvera/types";
 import { closeDb, getDb, schema } from "../src/infrastructure/db/client";
 import { getQueue, OUTBOX_QUEUE, PUBLISH_QUEUE } from "../src/infrastructure/queue/queue";
-import { processPublication } from "../src/features/postvera/server/publishing-service";
-import { loadDbState, persistDbState } from "../src/features/postvera/server/service";
+import {
+  claimPublications,
+  persistPublishingOutcome,
+  processPublication,
+} from "../src/features/postvera/server/publishing-service";
+import { bumpAggregateRevision, loadDbStateWithRevision } from "../src/features/postvera/server/service";
 import { executeDueAccountDeletions } from "../src/features/postvera/server/account-deletion-service";
 
 /**
@@ -37,27 +41,25 @@ function systemActor(organizationId: string): ActorContext {
 
 async function processOne(publicationId: string) {
   const db = getDb();
-  // Atomic claim: only one worker can move scheduled -> publishing.
-  const claimed = await db
-    .update(schema.postveraPublications)
-    .set({ status: "publishing", updatedAt: new Date() })
-    .where(
-      and(
-        eq(schema.postveraPublications.id, publicationId),
-        eq(schema.postveraPublications.status, "scheduled"),
-      ),
-    )
-    .returning();
-  const row = claimed[0];
+  const [row] = await db
+    .select({ workspaceId: schema.postveraPublications.workspaceId })
+    .from(schema.postveraPublications)
+    .where(eq(schema.postveraPublications.id, publicationId));
   if (!row) return;
   const organizationId = await organizationForWorkspace(row.workspaceId);
   if (!organizationId) return;
   const actor = systemActor(organizationId);
-  const state = await loadDbState(actor);
-  const publication = state.publications.find((item) => item.id === publicationId);
-  if (publication) publication.status = "scheduled"; // engine performs its own claim checks
-  await processPublication(state, actor, publicationId);
-  await persistDbState(actor, state);
+  // Atomic claim (revision bump + conditional scheduled -> publishing):
+  // only one worker/action wins; the provider call runs after the claim
+  // transaction commits, holding no lock.
+  const claimed = await claimPublications(actor, [publicationId], ["scheduled"]);
+  if (claimed.length === 0) return;
+  const { state, revision } = await loadDbStateWithRevision(actor);
+  const before = structuredClone(state);
+  await processPublication(state, actor, publicationId, undefined, new Date(), { claimed: true });
+  // A user edit committed during the provider call merges instead of
+  // overwriting it or repeating the provider call.
+  await persistPublishingOutcome(actor, before, state, revision);
 }
 
 async function dispatchOutbox() {
@@ -80,10 +82,24 @@ async function dispatchOutbox() {
         },
       );
     }
-    await db
-      .update(schema.postveraOutboxEvents)
-      .set({ status: "dispatched", dispatchedAt: new Date() })
-      .where(eq(schema.postveraOutboxEvents.id, event.id));
+    // Mark dispatched conditionally with a revision bump first, so a
+    // stale aggregate persist can neither revert it to pending nor
+    // deadlock against this writer.
+    const organizationId = await organizationForWorkspace(event.workspaceId);
+    if (organizationId) {
+      await db.transaction(async (tx) => {
+        await bumpAggregateRevision(tx, organizationId);
+        await tx
+          .update(schema.postveraOutboxEvents)
+          .set({ status: "dispatched", dispatchedAt: new Date() })
+          .where(
+            and(
+              eq(schema.postveraOutboxEvents.id, event.id),
+              eq(schema.postveraOutboxEvents.status, "pending"),
+            ),
+          );
+      });
+    }
   }
 }
 
