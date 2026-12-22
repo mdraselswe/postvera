@@ -121,7 +121,35 @@ async function enqueueDue() {
   }
 }
 
+async function processDueDirect() {
+  const db = getDb();
+  const due = await db
+    .select({ id: schema.postveraPublications.id })
+    .from(schema.postveraPublications)
+    .where(
+      and(
+        eq(schema.postveraPublications.status, "scheduled"),
+        lte(schema.postveraPublications.scheduledAtUtc, new Date()),
+      ),
+    )
+    .limit(100);
+  for (const publication of due) await processOne(publication.id);
+  return due.length;
+}
+
+async function runOnce() {
+  await dispatchOutbox();
+  const processed = await processDueDirect();
+  await executeDueAccountDeletions();
+  console.info(`Postvera worker once complete: ${processed} due publication(s) checked`);
+  await closeDb();
+}
+
 async function main() {
+  if (process.argv.includes("--once")) {
+    await runOnce();
+    return;
+  }
   const queue = await getQueue();
   await queue.work<{ publicationId: string }>(
     PUBLISH_QUEUE,

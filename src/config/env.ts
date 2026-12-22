@@ -41,6 +41,17 @@ export const serverSchema = z.object({
   R2_SECRET_ACCESS_KEY: optionalSecret,
   R2_BUCKET: optionalString,
   R2_PUBLIC_BASE_URL: optionalUrl,
+  // Generic S3-compatible storage (Supabase/Neon/etc.) for free tiers where
+  // enabling R2 would require a payment method. Takes precedence over R2.
+  S3_ENDPOINT: optionalUrl,
+  S3_REGION: optionalString,
+  S3_ACCESS_KEY_ID: optionalString,
+  S3_SECRET_ACCESS_KEY: optionalSecret,
+  S3_BUCKET: optionalString,
+  S3_FORCE_PATH_STYLE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
 
   // Required when transactional email is enabled.
   EMAIL_FROM: optionalString,
@@ -106,6 +117,12 @@ export const serverEnv = (): ServerEnv =>
     R2_SECRET_ACCESS_KEY: valueOrUndefined(process.env.R2_SECRET_ACCESS_KEY),
     R2_BUCKET: valueOrUndefined(process.env.R2_BUCKET),
     R2_PUBLIC_BASE_URL: valueOrUndefined(process.env.R2_PUBLIC_BASE_URL),
+    S3_ENDPOINT: valueOrUndefined(process.env.S3_ENDPOINT),
+    S3_REGION: valueOrUndefined(process.env.S3_REGION),
+    S3_ACCESS_KEY_ID: valueOrUndefined(process.env.S3_ACCESS_KEY_ID),
+    S3_SECRET_ACCESS_KEY: valueOrUndefined(process.env.S3_SECRET_ACCESS_KEY),
+    S3_BUCKET: valueOrUndefined(process.env.S3_BUCKET),
+    S3_FORCE_PATH_STYLE: valueOrUndefined(process.env.S3_FORCE_PATH_STYLE),
     EMAIL_FROM: valueOrUndefined(process.env.EMAIL_FROM),
     RESEND_API_KEY: valueOrUndefined(process.env.RESEND_API_KEY),
     META_APP_ID: valueOrUndefined(process.env.META_APP_ID),
@@ -138,6 +155,7 @@ export function assertProductionEnv(env: ServerEnv): void {
   const missing: string[] = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
   const groups: (keyof ServerEnv)[][] = [
     ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"],
+    ["S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_BUCKET"],
     ["EMAIL_FROM", "RESEND_API_KEY"],
     ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"],
     ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],
@@ -154,14 +172,19 @@ export function assertProductionEnv(env: ServerEnv): void {
   }
 }
 
+export function hasObjectStorage(env: ServerEnv): boolean {
+  return Boolean(
+    (env.S3_ENDPOINT && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY && env.S3_BUCKET) ||
+    (env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET),
+  );
+}
+
 /** Safe booleans for health/status screens. Never returns secret values. */
 export function integrationStatus(env: ServerEnv) {
   return {
     database: Boolean(env.DATABASE_URL),
     auth: Boolean(env.BETTER_AUTH_SECRET && env.BETTER_AUTH_URL),
-    mediaStorage: Boolean(
-      env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET,
-    ),
+    mediaStorage: hasObjectStorage(env),
     email: Boolean(env.EMAIL_FROM && env.RESEND_API_KEY),
     meta: Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_REDIRECT_URI),
     tiktok: Boolean(env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET && env.TIKTOK_REDIRECT_URI),

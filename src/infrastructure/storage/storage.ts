@@ -9,30 +9,38 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { isDemoMode, serverEnv } from "@/config/env";
+import { hasObjectStorage, isDemoMode, serverEnv } from "@/config/env";
 import { PostveraError } from "@/domain/postvera/permissions";
 
 export interface PresignedUpload {
-  mode: "r2" | "local";
+  mode: "s3" | "local";
   uploadUrl: string;
   method: "PUT";
   headers: Record<string, string>;
   expiresAt: string;
 }
 
-function r2Configured() {
+function objectStorageConfigured() {
+  return hasObjectStorage(serverEnv());
+}
+
+function bucket() {
   const env = serverEnv();
-  return Boolean(env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET);
+  return env.S3_BUCKET ?? env.R2_BUCKET;
 }
 
 function s3() {
   const env = serverEnv();
+  const generic = Boolean(
+    env.S3_ENDPOINT && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY && env.S3_BUCKET,
+  );
   return new S3Client({
-    region: "auto",
-    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    region: generic ? (env.S3_REGION ?? "auto") : "auto",
+    endpoint: generic ? env.S3_ENDPOINT : `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    forcePathStyle: generic ? env.S3_FORCE_PATH_STYLE : false,
     credentials: {
-      accessKeyId: env.R2_ACCESS_KEY_ID ?? "",
-      secretAccessKey: env.R2_SECRET_ACCESS_KEY ?? "",
+      accessKeyId: (generic ? env.S3_ACCESS_KEY_ID : env.R2_ACCESS_KEY_ID) ?? "",
+      secretAccessKey: (generic ? env.S3_SECRET_ACCESS_KEY : env.R2_SECRET_ACCESS_KEY) ?? "",
     },
   });
 }
@@ -80,11 +88,11 @@ export async function presignUpload(input: {
 }): Promise<PresignedUpload> {
   const env = serverEnv();
   const expiresAt = Date.now() + 15 * 60 * 1000;
-  if (r2Configured()) {
+  if (objectStorageConfigured()) {
     const url = await getSignedUrl(
       s3(),
       new PutObjectCommand({
-        Bucket: env.R2_BUCKET,
+        Bucket: bucket(),
         Key: input.storageKey,
         ContentType: input.mimeType,
         ContentLength: input.sizeBytes,
@@ -92,7 +100,7 @@ export async function presignUpload(input: {
       { expiresIn: 15 * 60 },
     );
     return {
-      mode: "r2",
+      mode: "s3",
       uploadUrl: url,
       method: "PUT",
       headers: { "Content-Type": input.mimeType },
@@ -100,7 +108,7 @@ export async function presignUpload(input: {
     };
   }
   if (!isDemoMode(env) && env.APP_ENV !== "local") {
-    throw new PostveraError("storage_unconfigured", "R2 media storage is not configured", 503);
+    throw new PostveraError("storage_unconfigured", "Object media storage is not configured", 503);
   }
   const signature = signLocalUpload(input.storageKey, expiresAt, "upload", input.sizeBytes, input.mimeType);
   const params = new URLSearchParams({
@@ -120,9 +128,8 @@ export async function presignUpload(input: {
 }
 
 export async function presignDownload(storageKey: string): Promise<string> {
-  const env = serverEnv();
-  if (r2Configured()) {
-    return getSignedUrl(s3(), new GetObjectCommand({ Bucket: env.R2_BUCKET, Key: storageKey }), {
+  if (objectStorageConfigured()) {
+    return getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: storageKey }), {
       expiresIn: 60 * 60,
     });
   }
@@ -137,9 +144,8 @@ export async function presignDownload(storageKey: string): Promise<string> {
 }
 
 export async function verifyStoredObject(storageKey: string) {
-  const env = serverEnv();
-  if (r2Configured()) {
-    const head = await s3().send(new HeadObjectCommand({ Bucket: env.R2_BUCKET, Key: storageKey }));
+  if (objectStorageConfigured()) {
+    const head = await s3().send(new HeadObjectCommand({ Bucket: bucket(), Key: storageKey }));
     return { sizeBytes: head.ContentLength ?? 0, mimeType: head.ContentType ?? "" };
   }
   const file = localPath(storageKey);
@@ -169,9 +175,8 @@ export async function readLocalObject(storageKey: string) {
 
 /** Delete a stored object (data-deletion execution). Missing is success. */
 export async function deleteStoredObject(storageKey: string): Promise<void> {
-  const env = serverEnv();
-  if (r2Configured()) {
-    await s3().send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: storageKey }));
+  if (objectStorageConfigured()) {
+    await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: storageKey }));
     return;
   }
   await rm(localPath(storageKey), { force: true });

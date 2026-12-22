@@ -8,9 +8,9 @@ const site: SiteConfig = {
   name: "Postvera",
   shortName: "Postvera",
   description: "Every client. Every platform. One calm calendar.",
-  // Placeholder until the production domain is chosen; override per environment
-  // with NEXT_PUBLIC_SITE_URL.
-  url: "https://postvera.example.com",
+  // Production domain chosen by Rasel; override per environment with
+  // NEXT_PUBLIC_SITE_URL.
+  url: "https://postvera.shojashapta.com",
   i18n: {
     defaultLocale: "bn",
     locales: ["bn", "en"],

@@ -30,6 +30,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "worker": "tsx worker/index.ts",
+    "worker:once": "tsx worker/index.ts --once",
     "test:integration": "node scripts/integration-check.mjs"
   },
   "dependencies": {
