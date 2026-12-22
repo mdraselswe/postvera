@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { hasPermission } from "@/domain/postvera/permissions";
 import { localPath, signLocalUpload, verifyLocalUpload } from "@/infrastructure/storage/storage";
-import { createContent } from "./content-service";
+import { createContent, updateVariant } from "./content-service";
 import { cancelPublication, processDuePublications } from "./publishing-service";
 import { decideApproval, reschedulePublication, scheduleContent } from "./schedule-service";
 import { createDemoState, DEMO_ACTORS } from "./seed";
+import { updateWorkspace } from "./service";
+
+// Relative times: fixed clock times become "missed" as real time passes.
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000);
 
 const owner = DEMO_ACTORS[0];
 const clientA = DEMO_ACTORS[2];
@@ -59,12 +63,12 @@ describe("audit regressions", () => {
     content.approvalMode = "approval";
     scheduleContent(state, owner, {
       contentId: content.id,
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
       platforms: ["facebook"],
     });
     decideApproval(state, clientA, { contentId: content.id, decision: "rejected" });
     expect(state.publications[0]?.status).toBe("waiting_approval");
-    await processDuePublications(state, owner, new Date("2026-12-22T13:05:00.000Z"));
+    await processDuePublications(state, owner, inHours(2.1));
     expect(state.publications[0]?.status).toBe("waiting_approval");
   });
 
@@ -75,28 +79,50 @@ describe("audit regressions", () => {
     content.approvalMode = "approval";
     const [publication] = scheduleContent(state, owner, {
       contentId: content.id,
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
       platforms: ["facebook"],
     });
     if (!publication) throw new Error("publication missing");
-    expect(reschedulePublication(state, owner, publication.id, "2026-12-23T13:00:00.000Z").status).toBe(
+    expect(reschedulePublication(state, owner, publication.id, inHours(26).toISOString()).status).toBe(
       "waiting_approval",
     );
     publication.status = "published";
     expect(() => cancelPublication(state, owner, publication.id)).toThrow(/cannot be cancelled/);
   });
 
+  it("partial variant/workspace patches never erase fields with undefined", () => {
+    const state = createDemoState();
+    const variant = state.variants[0];
+    if (!variant) throw new Error("variant missing");
+    variant.mediaIds = [state.media[0]?.id ?? ""];
+    const updated = updateVariant(state, owner, variant.id, {
+      caption: "Edited caption",
+      hashtags: undefined,
+      mediaIds: undefined,
+      coverMediaId: undefined,
+    });
+    expect(updated.caption).toBe("Edited caption");
+    expect(updated.mediaIds).toEqual([state.media[0]?.id]);
+    expect(updated.hashtags).toBeDefined();
+    const workspace = updateWorkspace(state, owner, "ws-client-a", {
+      approvalMode: "notify",
+      name: undefined,
+      timezone: undefined,
+    });
+    expect(workspace.approvalMode).toBe("notify");
+    expect(workspace.name).toBe("Client A");
+    expect(workspace.timezone).toBeTruthy();
+  });
+
   it("client viewer cannot process due publications", async () => {
     const state = createDemoState();
     scheduleContent(state, owner, {
       contentId: "content-demo-1",
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
       platforms: ["facebook"],
     });
     const viewer = { ...clientA, role: "client_viewer" as const };
-    await expect(
-      processDuePublications(state, viewer, new Date("2026-12-22T13:05:00.000Z")),
-    ).resolves.toEqual([]);
+    await expect(processDuePublications(state, viewer, inHours(2.1))).resolves.toEqual([]);
     expect(state.publications[0]?.status).toBe("scheduled");
   });
 });

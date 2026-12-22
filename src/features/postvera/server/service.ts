@@ -1164,7 +1164,11 @@ export function updateWorkspace(
 ) {
   requirePermission(actor, "workspace.manage", workspaceId);
   const workspace = getWorkspace(state, actor, workspaceId);
-  Object.assign(workspace, patch);
+  // Ignore explicit undefined patch values (optional action fields).
+  Object.assign(
+    workspace,
+    Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)),
+  );
   audit(state, actor, "workspace.updated", "workspace", workspaceId, workspaceId);
   return workspace;
 }
@@ -1190,7 +1194,7 @@ export function updateBrandKit(
     };
     state.brandKits.push(kit);
   }
-  Object.assign(kit, patch);
+  Object.assign(kit, Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)));
   audit(state, actor, "brand_kit.updated", "brand_kit", workspaceId, workspaceId);
   return kit;
 }

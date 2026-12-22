@@ -4,6 +4,8 @@ import { processDuePublications, processPublication, retryPublication } from "./
 import { createDemoState, DEMO_ACTORS } from "./seed";
 
 const owner = DEMO_ACTORS[0];
+// Relative times: fixed clock times become "missed" as real time passes.
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000);
 if (!owner) throw new Error("owner missing");
 
 describe("publishing engine with fake connector", () => {
@@ -11,9 +13,9 @@ describe("publishing engine with fake connector", () => {
     const state = createDemoState();
     scheduleContent(state, owner, {
       contentId: "content-demo-1",
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
     });
-    const results = await processDuePublications(state, owner, new Date("2026-12-22T13:05:00.000Z"));
+    const results = await processDuePublications(state, owner, inHours(2.1));
     expect(results.every((item) => item.status === "published")).toBe(true);
     expect(state.quotaLedger.filter((item) => item.type === "consume")).toHaveLength(1);
     expect(state.contents[0]?.status).toBe("published");
@@ -27,16 +29,10 @@ describe("publishing engine with fake connector", () => {
     const state = createDemoState();
     const [publication] = scheduleContent(state, owner, {
       contentId: "content-demo-1",
-      scheduledAtUtc: "2026-12-22T10:00:00.000Z",
+      scheduledAtUtc: inHours(1).toISOString(),
       platforms: ["facebook"],
     });
-    const result = await processPublication(
-      state,
-      owner,
-      publication?.id ?? "",
-      undefined,
-      new Date("2026-12-22T13:00:00.000Z"),
-    );
+    const result = await processPublication(state, owner, publication?.id ?? "", undefined, inHours(4));
     expect(result.status).toBe("held");
   });
 
@@ -48,9 +44,9 @@ describe("publishing engine with fake connector", () => {
     if (ig) ig.options = { fakeOutcome: "permanent" };
     scheduleContent(state, owner, {
       contentId: "content-demo-1",
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
     });
-    await processDuePublications(state, owner, new Date("2026-12-22T13:05:00.000Z"));
+    await processDuePublications(state, owner, inHours(2.1));
     const byPlatform = Object.fromEntries(state.publications.map((item) => [item.platform, item.status]));
     expect(byPlatform.facebook).toBe("scheduled"); // retry queued
     expect(byPlatform.instagram).toBe("failed");
@@ -64,10 +60,10 @@ describe("publishing engine with fake connector", () => {
     if (fb) fb.options = { fakeOutcome: "permanent" };
     const [publication] = scheduleContent(state, owner, {
       contentId: "content-demo-1",
-      scheduledAtUtc: "2026-12-22T13:00:00.000Z",
+      scheduledAtUtc: inHours(2).toISOString(),
       platforms: ["facebook"],
     });
-    await processDuePublications(state, owner, new Date("2026-12-22T13:05:00.000Z"));
+    await processDuePublications(state, owner, inHours(2.1));
     if (fb) fb.options = {};
     const retried = await retryPublication(state, owner, publication?.id ?? "");
     expect(retried.status).toBe("published");

@@ -15,6 +15,10 @@ export async function resolveActor(request: Request): Promise<ActorContext> {
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) throw new PostveraError("unauthorized", "Sign in required", 401);
   const db = getDb();
+  // Defense in depth: a deleted user's session must never resolve, even
+  // if a stale session cookie is presented.
+  const [userRow] = await db.select().from(schema.user).where(eq(schema.user.id, session.user.id));
+  if (!userRow) throw new PostveraError("unauthorized", "Sign in required", 401);
   const memberships = await db.select().from(schema.member).where(eq(schema.member.userId, session.user.id));
   const activeOrgId = session.session.activeOrganizationId;
   const membership = memberships.find((item) => item.organizationId === activeOrgId) ?? memberships[0];

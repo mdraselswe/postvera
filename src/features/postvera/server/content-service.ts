@@ -205,8 +205,14 @@ export function updateVariant(
   if (["published", "partially_published", "archived"].includes(content.status)) {
     throw new PostveraError("invalid_state", "Published content cannot be edited", 409);
   }
-  assertVariantScope(state, variant.workspaceId, { ...variant, ...patch });
-  Object.assign(variant, patch);
+  // Patch objects built from optional action fields carry explicit
+  // undefined values; assigning them would erase stored fields (e.g.
+  // mediaIds) and break persistence. Only defined values are applied.
+  const definedPatch = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<VariantInput>;
+  assertVariantScope(state, variant.workspaceId, { ...variant, ...definedPatch });
+  Object.assign(variant, definedPatch);
   content.version += 1;
   content.updatedAt = nowIso();
   if (content.approvalMode === "approval") {

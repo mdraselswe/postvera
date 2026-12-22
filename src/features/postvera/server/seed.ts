@@ -290,14 +290,21 @@ export function createDemoState(): PostveraState {
     publications: [],
     attempts: [],
     comments: [],
-    packagePeriods: clients.map(([id, , , , quota]) => ({
-      id: `period-${id}`,
-      workspaceId: id,
-      label: "Dec 2026",
-      startsAt: "2026-12-01T00:00:00.000Z",
-      endsAt: "2026-12-31T23:59:59.999Z",
-      quotaTotal: quota,
-    })),
+    // Current calendar month (UTC) so the demo quota never goes stale.
+    packagePeriods: clients.map(([id, , , , quota]) => {
+      const start = new Date();
+      start.setUTCDate(1);
+      start.setUTCHours(0, 0, 0, 0);
+      const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1) - 1);
+      return {
+        id: `period-${id}`,
+        workspaceId: id,
+        label: start.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }),
+        startsAt: start.toISOString(),
+        endsAt: end.toISOString(),
+        quotaTotal: quota,
+      };
+    }),
     quotaLedger: [],
     postingSlots: clients.flatMap(([id]) => [
       {

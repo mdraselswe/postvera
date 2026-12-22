@@ -70,7 +70,9 @@ function createAuth() {
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
-      cookieCache: { enabled: true, maxAge: 5 * 60 },
+      // No cookie cache: account deletion / session revocation must take
+      // effect immediately, not up to a cache window later.
+      cookieCache: { enabled: false },
     },
     advanced: {
       useSecureCookies: env.APP_ENV !== "local",
