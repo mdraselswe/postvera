@@ -7,24 +7,26 @@ schedule and track Facebook, Instagram and TikTok content for every client from
 one panel. Client approval is optional per client — Direct publishing is the
 default, with Client Approval and Notify-only modes when needed.
 
-## Current status: Phase 0 foundation
+## Current status: Phases 0–8 code complete locally
 
-This repository currently contains the buildable Phase 0 foundation:
+- Phase 1: Better Auth, organizations, client workspaces, invitations, roles, isolation.
+- Phase 2: R2/local presigned uploads, raw inbox/library, master content + platform variants, quota ledger.
+- Phase 3: Calendar/agenda, bulk 7/30-day scheduling, Direct/Approval/Notify-only, comments, pause/held.
+- Phase 4: pg-boss worker, outbox, idempotent publishing engine, fake connectors, retry/monitor.
+- Phase 5: Meta OAuth, encrypted tokens, Facebook Page + Instagram connector, legal/data-deletion routes.
+- Phase 6: TikTok OAuth, inbox-upload fallback, Direct Post gated by audit/config.
+- Phase 7: Pilot checklist, admin support view, export, telemetry allowlist, backup/restore runbooks.
+- Phase 8: Usage/plan limits, manual onboarding, billing adapter boundary, phase-2 backlog.
 
-- Next.js 16 server mode, locked — static export is not supported.
-- Calm Violet design system, Bangla/English UI, light/dark themes.
-- Responsive agency shell: desktop sidebar, tablet icon rail, mobile bottom
-  navigation and agenda-style home.
-- Foundation screens for Home, Calendar, Clients, Content, Media inbox,
-  Publishing and Settings using isolated sample data.
-- Typed environment schema and a safe `/api/health` endpoint.
-- PWA/offline caching disabled so private workspace data is never cached by a
-  service worker.
-- CI for typecheck, lint, format, unit tests, production build and Playwright.
-  Dependency updates are manual-review only; nothing auto-merges.
+External verification is still pending: real Postgres/Better Auth run, R2 bucket,
+Meta Advanced Access/business verification, TikTok Direct Post audit, hosting/domain,
+real client onboarding, and billing provider selection. Nothing here claims real
+Meta/TikTok publishing until those are completed with test accounts.
 
-Auth, database, media upload, queue/worker and Meta/TikTok connectors are
-later phases. Phase 0 does not fake those integrations.
+Demo mode: with no database/auth env locally, the app uses clearly labelled sample
+data and fake connectors. Demo mode is rejected outside local. With
+`DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` set, real auth/DB mode
+is used; run `pnpm db:migrate`, `pnpm dev`, and separately `pnpm worker`.
 
 ## Run locally
 
