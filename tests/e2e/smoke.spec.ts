@@ -15,7 +15,22 @@ const text = (locale: string) => {
   return messages;
 };
 
-const ROUTES = ["/", "/about", "/app", "/app/calendar", "/app/clients", "/app/content"];
+const ROUTES = [
+  "/",
+  "/about",
+  "/privacy",
+  "/terms",
+  "/data-deletion",
+  "/auth/sign-in",
+  "/app",
+  "/app/calendar",
+  "/app/clients",
+  "/app/content",
+  "/app/media",
+  "/app/publishing",
+  "/app/settings",
+  "/portal",
+];
 const OTHER = PREFIXED_LOCALES[0];
 
 test.describe("smoke", () => {
@@ -31,7 +46,9 @@ test.describe("smoke", () => {
         const { violations } = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
           .analyze();
-        expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+        expect(
+          violations.map((v) => `${v.id}: ${v.help} [${v.nodes.map((n) => n.target.join(" ")).join("; ")}]`),
+        ).toEqual([]);
       });
     }
   }
@@ -148,11 +165,11 @@ test.describe("smoke", () => {
     if (OTHER) expect(robots).toContain(`Disallow: /${OTHER}/app`);
   });
 
-  test("agency shell navigation reaches foundation screens", async ({ page, isMobile }) => {
+  test("agency shell navigation reaches app screens", async ({ page, isMobile }) => {
     const messages = text(DEFAULT_LOCALE);
     await page.goto("/app/");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(messages["app.home.title"]);
-    await expect(page.getByText(messages["app.foundation"]).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(messages["app.nav.home"]);
+    await expect(page.getByText(messages["app.demo"]).first()).toBeVisible();
     const navName = isMobile ? messages["nav.mobile"] : messages["nav.main"];
     await page
       .getByRole("navigation", { name: navName })
@@ -160,6 +177,16 @@ test.describe("smoke", () => {
       .click();
     await expect(page).toHaveURL(/\/app\/calendar\/$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(messages["app.calendar.title"]);
+  });
+
+  test("dev route is not exposed in production", async ({ request }) => {
+    const response = await request.get("/dev/");
+    expect(response.status()).toBe(404);
+  });
+
+  test("auth catch-all returns JSON, not the HTML 404", async ({ request }) => {
+    const response = await request.get("/api/auth/ok");
+    expect(response.headers()["content-type"]).toContain("application/json");
   });
 
   test("health endpoint returns safe status", async ({ request }) => {

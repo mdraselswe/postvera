@@ -13,6 +13,9 @@ export const ROUTES = {
   media: "/app/media",
   publishing: "/app/publishing",
   settings: "/app/settings",
+  privacy: "/privacy",
+  terms: "/terms",
+  dataDeletion: "/data-deletion",
   /** Design-system preview, development only. */
   dev: "/dev",
 } as const;
@@ -20,7 +23,13 @@ export const ROUTES = {
 export type AppRoute = (typeof ROUTES)[keyof typeof ROUTES];
 
 /** Public marketing pages listed in the sitemap. App routes are private. */
-export const SITEMAP_ROUTES: readonly string[] = [ROUTES.home, ROUTES.about];
+export const SITEMAP_ROUTES: readonly string[] = [
+  ROUTES.home,
+  ROUTES.about,
+  ROUTES.privacy,
+  ROUTES.terms,
+  ROUTES.dataDeletion,
+];
 
 /** The served URL of a route (`/about` → `/about/`). */
 export const pageUrl = (route: string) => (route.endsWith("/") ? route : `${route}/`);

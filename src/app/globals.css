@@ -80,7 +80,7 @@
   --secondary: var(--violet-soft);
   --secondary-foreground: #3d2a7a;
   --muted: #f0e9dc;
-  --muted-foreground: #756d82;
+  --muted-foreground: #6b6378;
   --accent: var(--violet-soft);
   --accent-foreground: #3d2a7a;
   --destructive: var(--coral);
@@ -97,7 +97,7 @@
   --chart-2: var(--mint);
   --chart-3: var(--amber);
   --chart-4: var(--coral);
-  --chart-5: #756d82;
+  --chart-5: #6b6378;
   --radius: 0.75rem;
   --sidebar: var(--sidebar-ink);
   --sidebar-foreground: #f7f3ec;

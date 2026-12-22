@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               : "flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors",
             mobile
               ? active
-                ? "bg-secondary text-primary"
+                ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground"
               : active
                 ? "bg-sidebar-accent text-sidebar-accent-foreground"

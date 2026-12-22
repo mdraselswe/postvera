@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { features, site } from "@/config";
 import { NAV_LINKS } from "@/config/navigation";
+import { ROUTES } from "@/config/routes";
 import { InstallLink } from "@/features/pwa";
 import { getLocale, getT } from "@/i18n/server";
 import { localeHref } from "@/lib/locale-href";
@@ -30,6 +31,17 @@ export async function SiteFooter() {
           {NAV_LINKS.map((link) => (
             <Link key={link.href} href={localeHref(locale, link.href)} className="hover:text-foreground">
               {t(link.label)}
+            </Link>
+          ))}
+          {(
+            [
+              [ROUTES.privacy, "nav.privacy"],
+              [ROUTES.terms, "nav.terms"],
+              [ROUTES.dataDeletion, "nav.dataDeletion"],
+            ] as const
+          ).map(([href, label]) => (
+            <Link key={href} href={localeHref(locale, href)} className="hover:text-foreground">
+              {t(label)}
             </Link>
           ))}
           {site.socials.map((s) => (
