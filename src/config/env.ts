@@ -55,7 +55,10 @@ export const serverSchema = z.object({
   TIKTOK_CLIENT_KEY: optionalString,
   TIKTOK_CLIENT_SECRET: optionalSecret,
   TIKTOK_REDIRECT_URI: optionalUrl,
-  TIKTOK_DIRECT_POST_ENABLED: z.enum(["true", "false"]).default("false"),
+  TIKTOK_DIRECT_POST_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
 
   // Optional observability.
   SENTRY_DSN: optionalUrl,
