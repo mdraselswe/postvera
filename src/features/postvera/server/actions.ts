@@ -11,6 +11,15 @@ import {
   updateVariant,
 } from "./content-service";
 import {
+  addComment,
+  bulkSchedule,
+  decideApproval,
+  pauseWorkspace,
+  reschedulePublication,
+  scheduleContent,
+  upsertPostingSlot,
+} from "./schedule-service";
+import {
   createWorkspace,
   inviteMember,
   loadState,
@@ -129,6 +138,49 @@ export const actionSchema = z.discriminatedUnion("type", [
     endsAt: z.iso.datetime(),
     quotaTotal: z.number().int().min(0).max(10000),
   }),
+  z.object({
+    type: z.literal("content.schedule"),
+    contentId: z.string().min(1),
+    scheduledAtUtc: z.iso.datetime(),
+    platforms: z.array(z.enum(["facebook", "instagram", "tiktok"])).optional(),
+    overrideQuota: z.boolean().optional(),
+    publishNow: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("publication.reschedule"),
+    publicationId: z.string().min(1),
+    scheduledAtUtc: z.iso.datetime(),
+  }),
+  z.object({
+    type: z.literal("content.bulk_schedule"),
+    workspaceId: z.string().min(1),
+    contentIds: z.array(z.string()).min(1).max(100),
+    days: z.union([z.literal(7), z.literal(30)]),
+  }),
+  z.object({
+    type: z.literal("content.comment"),
+    contentId: z.string().min(1),
+    body: z.string().trim().min(1).max(2000),
+    kind: z.enum(["comment", "changes_requested"]),
+  }),
+  z.object({
+    type: z.literal("content.approval"),
+    contentId: z.string().min(1),
+    decision: z.enum(["approved", "rejected"]),
+    body: z.string().max(2000).optional(),
+  }),
+  z.object({
+    type: z.literal("workspace.pause"),
+    workspaceId: z.string().min(1),
+    paused: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("posting_slot.create"),
+    workspaceId: z.string().min(1),
+    weekday: z.number().int().min(0).max(6),
+    localTime: z.string().regex(/^\d{2}:\d{2}$/),
+    label: z.string().max(80).optional(),
+  }),
 ]);
 
 export type PostveraAction = z.infer<typeof actionSchema>;
@@ -211,6 +263,27 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       break;
     case "package.create":
       result = createPackagePeriod(state, actor, action);
+      break;
+    case "content.schedule":
+      result = scheduleContent(state, actor, action);
+      break;
+    case "publication.reschedule":
+      result = reschedulePublication(state, actor, action.publicationId, action.scheduledAtUtc);
+      break;
+    case "content.bulk_schedule":
+      result = bulkSchedule(state, actor, action);
+      break;
+    case "content.comment":
+      result = addComment(state, actor, action);
+      break;
+    case "content.approval":
+      result = decideApproval(state, actor, action);
+      break;
+    case "workspace.pause":
+      result = pauseWorkspace(state, actor, action.workspaceId, action.paused);
+      break;
+    case "posting_slot.create":
+      result = upsertPostingSlot(state, actor, action);
       break;
     case "brand_kit.update":
       result = updateBrandKit(state, actor, action.workspaceId, {

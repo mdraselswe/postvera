@@ -1,3 +1,4 @@
 export { ClientsDashboard, DashboardFrame } from "./components/postvera-dashboard";
 export { OnboardingForm, SignInForm, SignUpForm } from "./components/auth-forms";
 export { ContentDashboard, MediaDashboard } from "./components/media-content";
+export { CalendarDashboard } from "./components/calendar-dashboard";

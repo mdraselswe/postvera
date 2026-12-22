@@ -331,6 +331,59 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       createdAt: iso(row.createdAt),
     }));
   }
+  if (workspaceIds.length > 0) {
+    const publications = await db
+      .select()
+      .from(schema.postveraPublications)
+      .where(inArray(schema.postveraPublications.workspaceId, workspaceIds));
+    state.publications = publications.map((row) => ({
+      ...row,
+      platform: row.platform as PostveraState["publications"][number]["platform"],
+      status: row.status as PostveraState["publications"][number]["status"],
+      scheduledAtUtc: iso(row.scheduledAtUtc),
+      nextRetryAtUtc: row.nextRetryAtUtc ? iso(row.nextRetryAtUtc) : null,
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    }));
+    const comments = await db
+      .select()
+      .from(schema.postveraComments)
+      .where(inArray(schema.postveraComments.workspaceId, workspaceIds));
+    state.comments = comments.map((row) => ({
+      ...row,
+      kind: row.kind as PostveraState["comments"][number]["kind"],
+      createdAt: iso(row.createdAt),
+    }));
+    const slots = await db
+      .select()
+      .from(schema.postveraPostingSlots)
+      .where(inArray(schema.postveraPostingSlots.workspaceId, workspaceIds));
+    state.postingSlots = slots.map((row) => ({
+      ...row,
+      platforms: row.platforms as PostveraState["postingSlots"][number]["platforms"],
+    }));
+    const notifications = await db
+      .select()
+      .from(schema.postveraNotifications)
+      .where(inArray(schema.postveraNotifications.workspaceId, workspaceIds));
+    state.notifications = notifications.map((row) => ({
+      ...row,
+      readAt: row.readAt ? iso(row.readAt) : null,
+      createdAt: iso(row.createdAt),
+    }));
+    const outbox = await db
+      .select()
+      .from(schema.postveraOutboxEvents)
+      .where(inArray(schema.postveraOutboxEvents.workspaceId, workspaceIds));
+    state.outbox = outbox.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      type: row.type,
+      payload: row.payload,
+      status: row.status as PostveraState["outbox"][number]["status"],
+      createdAt: iso(row.createdAt),
+    }));
+  }
   const [limits] = await db
     .select()
     .from(schema.postveraPlanLimits)
@@ -489,6 +542,77 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraQuotaLedger)
         .values({ ...entry, createdAt: new Date(entry.createdAt) })
+        .onConflictDoNothing();
+    }
+    for (const publication of scoped.publications) {
+      const values = {
+        ...publication,
+        scheduledAtUtc: new Date(publication.scheduledAtUtc),
+        nextRetryAtUtc: publication.nextRetryAtUtc ? new Date(publication.nextRetryAtUtc) : null,
+        createdAt: new Date(publication.createdAt),
+        updatedAt: new Date(publication.updatedAt),
+      };
+      await tx
+        .insert(schema.postveraPublications)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraPublications.id, set: values });
+    }
+    for (const comment of scoped.comments) {
+      await tx
+        .insert(schema.postveraComments)
+        .values({ ...comment, createdAt: new Date(comment.createdAt) })
+        .onConflictDoNothing();
+    }
+    for (const slot of scoped.postingSlots) {
+      await tx
+        .insert(schema.postveraPostingSlots)
+        .values(slot)
+        .onConflictDoUpdate({ target: schema.postveraPostingSlots.id, set: slot });
+    }
+    for (const notification of scoped.notifications) {
+      await tx
+        .insert(schema.postveraNotifications)
+        .values({
+          ...notification,
+          readAt: notification.readAt ? new Date(notification.readAt) : null,
+          createdAt: new Date(notification.createdAt),
+        })
+        .onConflictDoNothing();
+    }
+    for (const event of scoped.outbox) {
+      await tx
+        .insert(schema.postveraOutboxEvents)
+        .values({ ...event, createdAt: new Date(event.createdAt) })
+        .onConflictDoUpdate({
+          target: schema.postveraOutboxEvents.id,
+          set: { status: event.status },
+        });
+    }
+    for (const content of scoped.contents.filter((item) =>
+      ["scheduled", "waiting_approval", "published", "partially_published"].includes(item.status),
+    )) {
+      await tx
+        .insert(schema.postveraContentVersions)
+        .values({
+          id: `version-${content.id}-${content.version}`,
+          workspaceId: content.workspaceId,
+          contentId: content.id,
+          version: content.version,
+          snapshot: {
+            title: content.title,
+            status: content.status,
+            approvalMode: content.approvalMode,
+            variants: scoped.variants
+              .filter((variant) => variant.contentId === content.id)
+              .map((variant) => ({
+                platform: variant.platform,
+                caption: variant.caption,
+                hashtags: variant.hashtags,
+                mediaIds: variant.mediaIds,
+              })),
+          },
+          createdBy: content.createdBy,
+        })
         .onConflictDoNothing();
     }
     for (const log of scoped.auditLogs.slice(0, 200)) {

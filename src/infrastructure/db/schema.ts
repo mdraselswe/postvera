@@ -392,3 +392,110 @@ export const postveraQuotaLedger = pgTable(
     index("quota_content_idx").on(table.contentId),
   ],
 );
+
+// --- Phase 3: calendar, approval, publications ---
+export const postveraPublications = pgTable(
+  "postvera_publications",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    contentId: text("content_id")
+      .notNull()
+      .references(() => postveraContents.id, { onDelete: "cascade" }),
+    variantId: text("variant_id")
+      .notNull()
+      .references(() => postveraContentVariants.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    socialConnectionId: text("social_connection_id"),
+    status: text("status").notNull().default("scheduled"),
+    scheduledAtUtc: ts("scheduled_at_utc").notNull(),
+    timezone: text("timezone").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    externalPostId: text("external_post_id"),
+    externalUrl: text("external_url"),
+    lastErrorCode: text("last_error_code"),
+    lastErrorMessage: text("last_error_message"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextRetryAtUtc: ts("next_retry_at_utc"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("publication_idempotency_unique").on(table.idempotencyKey),
+    index("publication_due_idx").on(table.status, table.scheduledAtUtc),
+    index("publication_workspace_idx").on(table.workspaceId),
+  ],
+);
+
+export const postveraComments = pgTable(
+  "postvera_comments",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    contentId: text("content_id")
+      .notNull()
+      .references(() => postveraContents.id, { onDelete: "cascade" }),
+    authorId: text("author_id").notNull(),
+    authorName: text("author_name").notNull(),
+    body: text("body").notNull(),
+    kind: text("kind").notNull().default("comment"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("comment_content_idx").on(table.contentId)],
+);
+
+export const postveraContentVersions = pgTable(
+  "postvera_content_versions",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    contentId: text("content_id").notNull(),
+    version: integer("version").notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("content_version_unique").on(table.contentId, table.version)],
+);
+
+export const postveraPostingSlots = pgTable(
+  "postvera_posting_slots",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    weekday: integer("weekday").notNull(),
+    localTime: text("local_time").notNull(),
+    platforms: jsonb("platforms").$type<string[]>().notNull().default([]),
+    label: text("label").notNull().default(""),
+  },
+  (table) => [index("posting_slot_workspace_idx").on(table.workspaceId)],
+);
+
+export const postveraNotifications = pgTable(
+  "postvera_notifications",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id"),
+    userId: text("user_id"),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    readAt: ts("read_at"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("notification_user_idx").on(table.userId, table.createdAt)],
+);
+
+export const postveraOutboxEvents = pgTable(
+  "postvera_outbox_events",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    type: text("type").notNull(),
+    payload: jsonb("payload").$type<Record<string, string | number | boolean | null>>().notNull().default({}),
+    status: text("status").notNull().default("pending"),
+    createdAt: createdAt(),
+    dispatchedAt: ts("dispatched_at"),
+  },
+  (table) => [index("outbox_status_idx").on(table.status, table.createdAt)],
+);

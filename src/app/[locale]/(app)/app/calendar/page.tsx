@@ -1,5 +1,5 @@
-import { CalendarFoundation } from "@/features/agency-home";
+import { CalendarDashboard } from "@/features/postvera";
 
 export default function Page() {
-  return <CalendarFoundation />;
+  return <CalendarDashboard />;
 }
