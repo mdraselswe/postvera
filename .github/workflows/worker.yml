@@ -19,8 +19,8 @@ jobs:
     env:
       APP_ENV: production
       POSTVERA_DEMO_MODE: "false"
-      NEXT_PUBLIC_SITE_URL: https://postvera.shojashapta.com
-      BETTER_AUTH_URL: https://postvera.shojashapta.com
+      NEXT_PUBLIC_SITE_URL: https://postvera.onrender.com
+      BETTER_AUTH_URL: https://postvera.onrender.com
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
       TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
@@ -35,10 +35,10 @@ jobs:
       S3_FORCE_PATH_STYLE: "true"
       META_APP_ID: ${{ secrets.META_APP_ID }}
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
-      META_REDIRECT_URI: https://postvera.shojashapta.com/api/postvera/oauth/meta/callback
+      META_REDIRECT_URI: https://postvera.onrender.com/api/postvera/oauth/meta/callback
       TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
       TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
-      TIKTOK_REDIRECT_URI: https://postvera.shojashapta.com/api/postvera/oauth/tiktok/callback
+      TIKTOK_REDIRECT_URI: https://postvera.onrender.com/api/postvera/oauth/tiktok/callback
       TIKTOK_DIRECT_POST_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4

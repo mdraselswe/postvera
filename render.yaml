@@ -1,6 +1,6 @@
 # Free, no-card pilot deployment.
 # Web: Render Free (sleeps after idle). Database: Neon Free.
-# Storage: Supabase Storage S3-compatible Free. Email: Resend Free.
+# Storage: Backblaze B2 private bucket (S3-compatible) Free. Email: Resend Free.
 # Worker: GitHub Actions schedule runs `pnpm worker:once` every 5 minutes.
 services:
   - type: web
@@ -11,8 +11,6 @@ services:
     branch: main
     autoDeploy: true
     healthCheckPath: /api/health/
-    domains:
-      - postvera.shojashapta.com
     envVars:
       - key: APP_ENV
         value: production
@@ -21,13 +19,13 @@ services:
       - key: POSTVERA_DEMO_MODE
         value: "false"
       - key: NEXT_PUBLIC_SITE_URL
-        value: https://postvera.shojashapta.com
+        value: https://postvera.onrender.com
       - key: BETTER_AUTH_URL
-        value: https://postvera.shojashapta.com
+        value: https://postvera.onrender.com
       - key: META_REDIRECT_URI
-        value: https://postvera.shojashapta.com/api/postvera/oauth/meta/callback
+        value: https://postvera.onrender.com/api/postvera/oauth/meta/callback
       - key: TIKTOK_REDIRECT_URI
-        value: https://postvera.shojashapta.com/api/postvera/oauth/tiktok/callback
+        value: https://postvera.onrender.com/api/postvera/oauth/tiktok/callback
       - key: TIKTOK_DIRECT_POST_ENABLED
         value: "false"
       - key: DATABASE_URL

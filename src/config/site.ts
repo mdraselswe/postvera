@@ -10,7 +10,7 @@ const site: SiteConfig = {
   description: "Every client. Every platform. One calm calendar.",
   // Production domain chosen by Rasel; override per environment with
   // NEXT_PUBLIC_SITE_URL.
-  url: "https://postvera.shojashapta.com",
+  url: "https://postvera.onrender.com",
   i18n: {
     defaultLocale: "bn",
     locales: ["bn", "en"],
