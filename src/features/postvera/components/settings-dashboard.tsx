@@ -102,6 +102,22 @@ export function SettingsDashboard() {
                 })}
               </ul>
             </Card>
+            <Card className="p-5">
+              <h2 className="font-heading text-lg font-bold">Usage & plan</h2>
+              {state.planLimits.map((limits) => (
+                <p key={limits.organizationId} className="mt-2 text-sm text-muted-foreground">
+                  Plan {limits.plan}: {state.workspaces.length}/{limits.maxWorkspaces} workspaces ·{" "}
+                  {state.connections.length}/{limits.maxSocialAccounts} social accounts ·{" "}
+                  {state.members.length}/{limits.maxTeamMembers} team members ·{" "}
+                  {(state.media.reduce((sum, item) => sum + item.sizeBytes, 0) / 1048576).toFixed(1)} MB
+                  storage · {state.contents.length}/{limits.maxMonthlyContents} contents ·{" "}
+                  {state.publications.filter((item) => item.status === "published").length} published
+                </p>
+              ))}
+              <p className="mt-2 text-sm text-muted-foreground">
+                Manual onboarding is active. Online billing provider is not selected or purchased.
+              </p>
+            </Card>
             {actor.role === "platform_admin" ? (
               <Card className="p-5">
                 <h2 className="font-heading text-lg font-bold">Admin support view</h2>

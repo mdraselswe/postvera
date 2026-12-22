@@ -193,6 +193,15 @@ export const actionSchema = z.discriminatedUnion("type", [
     type: z.literal("publication.retry"),
     publicationId: z.string().min(1),
   }),
+  z.object({
+    type: z.literal("plan.update"),
+    plan: z.string().trim().min(1).max(40),
+    maxWorkspaces: z.number().int().min(1).max(10000),
+    maxSocialAccounts: z.number().int().min(1).max(100000),
+    maxTeamMembers: z.number().int().min(1).max(100000),
+    maxStorageBytes: z.number().int().min(0),
+    maxMonthlyContents: z.number().int().min(0).max(1000000),
+  }),
   z.object({ type: z.literal("social.disconnect"), connectionId: z.string().min(1) }),
   z.object({ type: z.literal("social.health"), connectionId: z.string().min(1) }),
   z.object({
@@ -314,6 +323,23 @@ export async function runAction(actor: ActorContext, raw: unknown) {
     case "publication.retry":
       result = await retryPublication(state, actor, action.publicationId);
       break;
+    case "plan.update": {
+      if (!["platform_admin", "agency_owner", "business_owner"].includes(actor.role)) {
+        throw new PostveraError("forbidden", "Plan changes require owner/admin", 403);
+      }
+      const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
+      if (!limits) throw new PostveraError("not_found", "Plan limits not found", 404);
+      Object.assign(limits, {
+        plan: action.plan,
+        maxWorkspaces: action.maxWorkspaces,
+        maxSocialAccounts: action.maxSocialAccounts,
+        maxTeamMembers: action.maxTeamMembers,
+        maxStorageBytes: action.maxStorageBytes,
+        maxMonthlyContents: action.maxMonthlyContents,
+      });
+      result = limits;
+      break;
+    }
     case "social.disconnect":
       result = await disconnectConnection(state, actor, action.connectionId);
       break;
