@@ -10,3 +10,5 @@ External pending: TikTok developer app, Login Kit + Content Posting API review, 
 - [ ] Screencast: connect, schedule, inbox draft arrives, client publishes in app
 - [ ] Direct Post demo with privacy selector and interaction settings
 - [ ] Explain commercial-content disclosure handling if used
+
+Research note: unaudited Direct Post is private-only with max 5 posting users/24h; use returned expires_in (docs conflict 2h vs 24h), refresh tokens rotate; query creator info before Direct Post, privacy manually selected with no default, brand toggles explicit; PULL_FROM_URL needs verified domain/prefix and no redirects.

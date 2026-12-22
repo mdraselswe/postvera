@@ -9,7 +9,8 @@ export const META_SCOPES = [
   "pages_read_engagement",
   "instagram_basic",
   "instagram_content_publish",
-  "business_management",
+  "pages_read_user_content",
+  "publish_video",
 ] as const;
 
 export function metaGraphBase(): string {

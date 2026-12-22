@@ -2,7 +2,12 @@ import { serverEnv } from "@/config/env";
 import { presignDownload } from "@/infrastructure/storage/storage";
 import type { ConnectorOutcome, PublishInput, SocialConnector } from "./types";
 
-export const TIKTOK_SCOPES = ["user.info.basic", "video.upload", "video.publish"] as const;
+export const TIKTOK_SCOPES = [
+  "user.info.basic",
+  "user.info.profile",
+  "video.upload",
+  "video.publish",
+] as const;
 const API = "https://open.tiktokapis.com/v2";
 
 export function tiktokAuthorizationUrl(state: string): string {
@@ -178,6 +183,9 @@ export class TikTokConnector implements SocialConnector {
               disable_duet: input.options.disableDuet === true,
               disable_comment: input.options.disableComment === true,
               disable_stitch: input.options.disableStitch === true,
+              brand_content_toggle: input.options.brandContent === true,
+              brand_organic_toggle: input.options.brandOrganic === true,
+              is_aigc: input.options.isAigc === true,
             },
             source_info: { source: "PULL_FROM_URL", video_url: videoUrl },
           })

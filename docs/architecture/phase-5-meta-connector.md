@@ -12,3 +12,5 @@ External pending: Meta developer app, Business Verification, Advanced Access/App
 - [ ] Test user + test Page + IG professional account instructions for reviewers
 - [ ] Permission-by-permission justification; request only scopes used
 - [ ] Client audit: Page admin access, IG professional (Business/Creator), Page-IG link
+
+Research note: evaluate Facebook Login for Business `config_id`/BISU tokens before App Review; filter Pages by CREATE_CONTENT task; IG containers expire in 24h so create just-in-time; send tokens via Authorization header with appsecret_proof in production hardening.
