@@ -1,8 +1,8 @@
 {
-  "name": "next-starter",
+  "name": "postvera",
   "version": "0.1.0",
   "private": true,
-  "description": "Strict, configurable Next.js starter: static or server mode, shadcn/ui, tests, CI and automatic updates.",
+  "description": "Postvera \u2014 every client, every platform, one calm calendar.",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
   "engines": {
@@ -25,9 +25,6 @@
     "mode": "node scripts/set-mode.ts",
     "locales": "node scripts/set-locales.ts",
     "freshness": "node scripts/freshness.ts",
-    "auto-upgrade": "node scripts/auto-upgrade.ts",
-    "setup-project": "node scripts/setup-project.ts",
-    "github-setup": "node scripts/github-setup.ts",
     "prepare": "husky"
   },
   "dependencies": {

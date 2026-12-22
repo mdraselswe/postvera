@@ -19,9 +19,9 @@ for (const [name, { current, latest }] of Object.entries(behind)) {
     const hold = holds.find((h) => h.package === name);
     if (hold && major(latest) >= hold.below)
       notes.push(`held   ${name} ${current} (latest ${latest}): ${hold.reason}`);
-    else problems.push(`major  ${name} ${current} → ${latest}: run pnpm auto-upgrade, or add a hold`);
+    else problems.push(`major  ${name} ${current} → ${latest}: upgrade manually, or add a hold`);
   } else {
-    notes.push(`minor  ${name} ${current} → ${latest} (Dependabot / auto-upgrade will take it)`);
+    notes.push(`minor  ${name} ${current} → ${latest} (review the Dependabot PR)`);
   }
 }
 
@@ -33,7 +33,7 @@ for (const hold of holds) {
 const lts = await latestNodeLts();
 if (lts === undefined) notes.push("node   could not reach nodejs.org to check the LTS version");
 else if (pinnedNode() < lts)
-  problems.push(`node   .nvmrc is ${pinnedNode()}, newest LTS is ${lts}: run pnpm auto-upgrade`);
+  problems.push(`node   .nvmrc is ${pinnedNode()}, newest LTS is ${lts}: update .nvmrc manually`);
 
 for (const line of notes) process.stdout.write(`  ${line}\n`);
 if (problems.length) {

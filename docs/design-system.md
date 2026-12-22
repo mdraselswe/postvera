@@ -1,6 +1,6 @@
 # Design system: theme and component guide
 
-Preview everything at **`/dev`** (`pnpm dev`, then http://localhost:3000/dev/), and design directions at **`/dev/directions`**. Both are 404s in production.
+Postvera uses the locked **Calm Violet** direction. Preview tokens and components at **`/dev`** (`pnpm dev`, then http://localhost:3000/dev/); it is a 404 in production.
 
 ## Theme: how colour flows
 
@@ -26,7 +26,7 @@ Rules: tokens only (no raw colours in components); every new token gets a light 
 
 ## Design knobs: every project its own look
 
-The starter gives quality (states, motion timing, accessibility) and **knobs**, never a fixed look. Three layers:
+Postvera keeps the starter quality floor and expresses Calm Violet through design knobs and tokens. Three layers:
 
 1. **Quality floor (same in every project, users feel it but don't "see" it):** focus, hover, press, disabled, loading and error states; motion timing; reduced motion; skeletons; toasts; offline banner.
 2. **Knobs (different per project):** `src/config/design.ts`, plus colours in `site.theme` and fonts in `fonts.ts`.
@@ -43,26 +43,21 @@ The starter gives quality (states, motion timing, accessibility) and **knobs**, 
 | `texture`      | `none`, `grain`, `grid`, `dots`             | page background                                                                   |
 | `neutral`      | `{ hue, chroma }`                           | tint of every grey (warm, cool, or pure)                                          |
 
-How it works: `<html>` gets `data-elevation="tactile"` and friends (`brand-style.ts`); `globals.css` turns each into tokens (`--shadow-control`, `--control-h`, `--ease-press`…); `components/ui` read only those tokens. So a new shadcn component should use the tokens too: `rounded-(--control-radius)`, `h-(--control-h)`, `border-(length:--border-w) border-(--line)`, `shadow-(--shadow-card)`, `ease-(--ease-ui)`. Any element with `data-design` + the attributes previews another look inside the page (that is how `/dev/directions` works).
+How it works: `<html>` gets `data-elevation="tactile"` and friends (`brand-style.ts`); `globals.css` turns each into tokens (`--shadow-control`, `--control-h`, `--ease-press`…); `components/ui` read only those tokens. So a new shadcn component should use the tokens too: `rounded-(--control-radius)`, `h-(--control-h)`, `border-(length:--border-w) border-(--line)`, `shadow-(--shadow-card)`, `ease-(--ease-ui)`.
 
 **Opt-in effects** (work with any knobs): `<Button effect="shine">` (a light sweeps across), `<Button effect="beam">` (a light runs around the border), `<Card interactive>` (lifts on hover), the `edge` utility (a light layer on any element's border line, for your own glow effects), `animate-wiggle` / `animate-pop` / `animate-hop` / `animate-shake` for little reactions.
 
-### Choosing the look (new project)
+### Calm Violet (locked)
 
-STARTER-KIT Prompt 1: the AI researches the product's own references, writes **three new directions** into `src/app/[locale]/dev/directions/directions.ts` (knob values, primary colour, references, signature ideas), and you compare them on **`/dev/directions`** with the real components. Pick or mix; the values go into `design.ts`, `site.theme` and `fonts.ts`. The three directions that ship with the starter are only examples; never reuse them as they are.
-
-### Don't look like the starter (checklist before launch)
-
-- [ ] `design.ts` is not the default (the defaults are deliberately plain).
-- [ ] Own font pairing in `fonts.ts` (not Geist alone).
-- [ ] Own primary colour and neutral tint; AA contrast in light and dark.
-- [ ] At least one signature interaction that belongs to this product.
-- [ ] Own illustration style; the starter's 404 planet and error plug are replaced.
-- [ ] The home page's first screen doesn't follow the starter's hero layout.
+Warm canvas `#F7F3EC`, card `#FFFDF8`, ink `#171321`, deep-ink sidebar
+`#1B1530` / `#2A2148`, violet primary `#6D4AFF`, primary-soft `#EEE9FF`,
+mint success `#35C99E`, amber warning `#F2A93B`, coral danger `#EF6461`.
+Status meaning stays identical in light and dark. Platform colours appear
+only as small indicators, never as full-card colour.
 
 ## Type
 
-- Fonts in `src/config/fonts.ts`: Geist for Latin, **Noto Sans Bengali** for Bangla. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is preloaded only when Bangla is the default language (`pnpm locales`); otherwise it downloads only on pages that contain Bangla.
+- Fonts in `src/config/fonts.ts`: Inter for Latin, **Noto Sans Bengali** for Bangla, Geist Mono for technical details. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is preloaded only when Bangla is the default language (`pnpm locales`); otherwise it downloads only on pages that contain Bangla.
 - `:lang(bn)` gets a taller line height (vowel signs above and below the line).
 - Headings: `font-heading`, `text-balance`. Paragraphs: `text-pretty`, `max-w-2xl` for reading width.
 
@@ -90,6 +85,10 @@ Forms: zod schema shared by client and server; Server Action with `useActionStat
 
 See **[docs/motion.md](motion.md)**: when to use CSS, View Transitions, Motion, GSAP or WebGL; motion tokens; icon rules; the illustration house style; adding animated components from registries such as Magic UI.
 
-## Brand guide (per project)
+## Brand guide
 
-The starter has no brand. Each project writes `docs/05-design-direction.md` (STARTER-KIT Prompt 1): logo, colours, type, tone of voice (in each language), motion personality (which easing, how playful), photo/illustration style, do/don't examples. Its values go into `site.ts`, `fonts.ts` and `globals.css`, never into components.
+Postvera should feel calm, premium and trustworthy: a quiet control room for
+many clients and platforms. Deep-ink sidebar, warm canvas, violet primary
+action, soft radius, hairline borders and restrained motion. Direct
+publishing is the visual default; approval is a per-client option, never a
+mandatory gate.

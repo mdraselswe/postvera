@@ -1,6 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { SiteFooter } from "@/components/layout/site-footer";
-import { SiteHeader } from "@/components/layout/site-header";
 import { brandStyle, fontVariables, htmlDesignAttributes } from "@/components/layout/brand-style";
 import { ThemeScript } from "@/components/layout/theme-script";
 import { features, isProduction, site } from "@/config";
@@ -8,7 +6,7 @@ import { LOCALES, localeDir, localePath } from "@/config/locale";
 import { pageUrl } from "@/config/routes";
 import { Toaster } from "@/components/ui/sonner";
 import { ConnectionBanner } from "@/features/connection";
-import { InstallCard, PwaScript } from "@/features/pwa";
+import { PwaScript } from "@/features/pwa";
 import { LocaleProvider } from "@/i18n/client";
 import { getLocale, getT, requireLocale } from "@/i18n/server";
 import "../globals.css";
@@ -89,14 +87,9 @@ export default async function RootLayout({ children }: LayoutProps<"/[locale]">)
           >
             {t("a11y.skip")}
           </a>
-          <SiteHeader />
-          <main id="content" className="flex-1">
-            {children}
-          </main>
-          <SiteFooter />
+          {children}
           {features.offlineBanner ? <ConnectionBanner /> : null}
           {features.toaster.enabled ? <Toaster /> : null}
-          {features.pwa ? <InstallCard /> : null}
         </LocaleProvider>
       </body>
     </html>

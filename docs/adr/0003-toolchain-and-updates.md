@@ -21,3 +21,5 @@ Projects must stay on current versions without relying on memory or a paid AI, a
 
 - Patch/minor updates need no attention; majors surface as PRs and a failing check, never silently.
 - A major that breaks our code is held automatically, so "latest" means "latest that passes the checks"; a person or any AI fixes it when the issue asks.
+
+> Update automation in this ADR is superseded by ADR 0007: Postvera dependency updates are manual-review only.

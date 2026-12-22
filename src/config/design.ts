@@ -1,22 +1,19 @@
 import { designSchema, type DesignConfig } from "./schema.ts";
 
 /**
- * ✏️ The look of this project, as knobs. Every component reads the tokens
- * these set, so changing a value restyles the whole app (docs/design-system.md).
- *
- * These defaults are deliberately plain: a project that still looks like this
- * has not been designed yet. Pick values with STARTER-KIT Prompt 1 on
- * /dev/directions, then add the project's own fonts, colours and signature.
+ * Calm Violet, locked 22 Dec 2026: warm canvas, deep-ink sidebar, violet
+ * primary action, soft elevation, hairline borders and restrained motion.
+ * Exact colour tokens live in src/app/globals.css.
  */
 const design: DesignConfig = {
-  radius: "0.625rem",
+  radius: "0.75rem",
   controlShape: "rounded",
   border: "hairline",
-  elevation: "flat",
+  elevation: "soft",
   density: "comfortable",
-  motion: "smooth",
+  motion: "crisp",
   texture: "none",
-  neutral: { hue: 0, chroma: 0 },
+  neutral: { hue: 282, chroma: 0.018 },
 };
 
 export const designConfig = designSchema.parse(design);

@@ -3,7 +3,7 @@
  *
  * - Updates `render`, `renderLocked` and `host` in src/config/site.ts.
  * - --lock: the project needs this mode (login, database…), so CI and the
- *   weekly auto-upgrade stop building the other one. Without it, both build.
+ *   CI stop building the other one. Without it, both build.
  * - Writes the host's config: vercel.json (Vercel) or wrangler.jsonc (Cloudflare).
  *   Static hosts that read public/_headers (Cloudflare, Netlify) get the
  *   security headers from scripts/generate-assets.ts.

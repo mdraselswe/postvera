@@ -1,5 +1,5 @@
-# Weekly update PRs. Patch/minor are grouped and auto-merged when CI passes
-# (workflows/dependabot-automerge.yml); majors come as separate PRs.
+# Weekly update PRs for manual review. Nothing auto-merges: Postvera handles
+# client accounts and publishing, so dependency changes need a human check.
 version: 2
 updates:
   - package-ecosystem: npm

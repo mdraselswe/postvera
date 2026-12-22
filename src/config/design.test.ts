@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DIRECTIONS } from "@/app/[locale]/dev/directions/directions";
 import { designConfig } from "./design.ts";
 import { BORDERS, CONTROL_SHAPES, DENSITIES, designSchema, ELEVATIONS, MOTIONS, TEXTURES } from "./schema.ts";
 
@@ -30,9 +29,20 @@ describe("design knobs", () => {
     expect(() => designSchema.parse(designConfig)).not.toThrow();
   });
 
-  it("the /dev/directions are valid and differ from each other", () => {
-    for (const d of DIRECTIONS) expect(() => designSchema.parse(d.design), d.name).not.toThrow();
-    const looks = new Set(DIRECTIONS.map((d) => JSON.stringify(d.design)));
-    expect(looks.size).toBe(DIRECTIONS.length);
+  it("uses the locked Calm Violet tokens", () => {
+    for (const token of [
+      "#171321",
+      "#1b1530",
+      "#f7f3ec",
+      "#fffdf8",
+      "#6d4aff",
+      "#eee9ff",
+      "#35c99e",
+      "#f2a93b",
+      "#ef6461",
+    ]) {
+      expect(css.toLowerCase()).toContain(token);
+    }
+    expect(designConfig).toMatchObject({ border: "hairline", elevation: "soft", motion: "crisp" });
   });
 });

@@ -39,7 +39,7 @@ export default async function HomePage() {
         </h1>
         <p className="max-w-2xl text-lg text-pretty text-muted-foreground">{hero.body}</p>
         <div className="flex flex-wrap gap-3">
-          <ButtonLink href={localeHref(locale, ROUTES.about)} size="lg">
+          <ButtonLink href={localeHref(locale, ROUTES.app)} size="lg">
             {hero.primaryCta}
           </ButtonLink>
           <ButtonAnchor

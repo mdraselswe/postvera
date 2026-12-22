@@ -2,7 +2,7 @@
  * `pnpm build:other`: builds the render mode the project is NOT set to, so
  * shared code stays portable. Skipped when the mode is locked
  * (`renderLocked: true`, set with `pnpm mode <mode> --lock`). CI and the weekly
- * auto-upgrade run it after the normal build.
+ * CI used it before the server-mode lock.
  */
 import { execSync } from "node:child_process";
 import { siteConfig } from "../src/config/site.ts";

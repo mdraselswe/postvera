@@ -1,10 +1,14 @@
 import { featuresSchema, type FeaturesConfig } from "./schema.ts";
 
-/** ✏️ Feature switches. Turn things off here instead of deleting code. */
+/**
+ * Postvera is a private, authenticated SaaS. PWA/offline caching is disabled
+ * in Phase 0 so client workspace data can never be stored by a service
+ * worker on a shared device. Revisit only with a private-data cache audit.
+ */
 const features: FeaturesConfig = {
   themeToggle: true,
-  pwa: true,
-  installPrompt: { enabled: true, delaySeconds: 25, snoozeDays: 14 },
+  pwa: false,
+  installPrompt: { enabled: false, delaySeconds: 0, snoozeDays: 0 },
   offlineBanner: true,
   toaster: { enabled: true, position: "top-center" },
 };

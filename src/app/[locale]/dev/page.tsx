@@ -43,19 +43,19 @@ const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "li
 const EASINGS = ["ease-out-quart", "ease-out-expo", "ease-in-out-quart", "ease-spring"] as const;
 
 /** A card and its skeleton: same box, same line heights, so nothing jumps. */
-function VetCard() {
+function ClientCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Dr. Ayesha Rahman</CardTitle>
-        <CardDescription>Small animals · Mirpur</CardDescription>
+        <CardTitle>Client A · Winter reel</CardTitle>
+        <CardDescription>Facebook + Instagram + TikTok</CardDescription>
       </CardHeader>
-      <CardContent className="text-sm text-muted-foreground">Available today, 4–8 pm</CardContent>
+      <CardContent className="text-sm text-muted-foreground">Scheduled today, 7:00 PM</CardContent>
     </Card>
   );
 }
 
-function VetCardSkeleton() {
+function ClientCardSkeleton() {
   return (
     <Card>
       <CardHeader>
@@ -69,9 +69,9 @@ function VetCardSkeleton() {
   );
 }
 
-async function SlowVetCard() {
+async function SlowClientCard() {
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  return <VetCard />;
+  return <ClientCard />;
 }
 
 export default async function DevPage() {
@@ -82,15 +82,6 @@ export default async function DevPage() {
   return (
     <PageShell title={t("dev.title")} sub={t("dev.sub")}>
       <div className="grid gap-12">
-        <a
-          href={localePath(locale, "/dev/directions/")}
-          className="rounded-2xl border border-dashed p-4 text-sm hover:bg-muted"
-        >
-          <span className="font-medium">Design directions →</span>{" "}
-          <span className="text-muted-foreground">
-            three looks for this project made of the design knobs (src/config/design.ts), side by side.
-          </span>
-        </a>
         <section className="grid gap-4">
           <h2 className="text-xl font-semibold">Colours</h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -132,10 +123,10 @@ export default async function DevPage() {
         <section className="grid gap-4">
           <h2 className="text-xl font-semibold">Loading (docs/loading.md)</h2>
           <div className="grid gap-4 sm:grid-cols-3">
-            <VetCard />
-            <VetCardSkeleton />
-            <SuspenseReveal fallback={<VetCardSkeleton />}>
-              <SlowVetCard />
+            <ClientCard />
+            <ClientCardSkeleton />
+            <SuspenseReveal fallback={<ClientCardSkeleton />}>
+              <SlowClientCard />
             </SuspenseReveal>
           </div>
           <p className="text-sm text-muted-foreground">

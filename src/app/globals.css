@@ -55,89 +55,106 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Brand colours come from src/config/site.ts (set as --brand* on <html>). */
+/* Postvera Calm Violet tokens. Brand primary/background also come from
+   src/config/site.ts as --brand* / --page-bg* on <html>. */
 :root,
 [data-design] {
-  --background: var(--page-bg, oklch(1 var(--nc, 0) var(--nh, 0)));
-  --foreground: oklch(0.145 var(--nc, 0) var(--nh, 0));
-  --card: oklch(1 var(--nc, 0) var(--nh, 0));
-  --card-foreground: oklch(0.145 var(--nc, 0) var(--nh, 0));
-  --popover: oklch(1 var(--nc, 0) var(--nh, 0));
-  --popover-foreground: oklch(0.145 var(--nc, 0) var(--nh, 0));
-  --primary: var(--brand, oklch(0.205 var(--nc, 0) var(--nh, 0)));
-  --primary-foreground: var(--brand-foreground, oklch(0.985 var(--nc, 0) var(--nh, 0)));
-  --secondary: oklch(0.97 var(--nc, 0) var(--nh, 0));
-  --secondary-foreground: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --muted: oklch(0.97 var(--nc, 0) var(--nh, 0));
-  --muted-foreground: oklch(0.556 var(--nc, 0) var(--nh, 0));
-  --accent: oklch(0.97 var(--nc, 0) var(--nh, 0));
-  --accent-foreground: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Status colours: badges, alerts, toasts. Text on them uses the -foreground token. */
-  --success: oklch(0.52 0.14 150);
-  --success-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --warning: oklch(0.8 0.16 80);
-  --warning-foreground: oklch(0.25 0.05 70);
-  --info: oklch(0.55 0.15 245);
-  --info-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --border: oklch(0.922 var(--nc, 0) var(--nh, 0));
-  --input: oklch(0.922 var(--nc, 0) var(--nh, 0));
-  --ring: oklch(0.708 var(--nc, 0) var(--nh, 0));
-  --chart-1: oklch(0.87 var(--nc, 0) var(--nh, 0));
-  --chart-2: oklch(0.556 var(--nc, 0) var(--nh, 0));
-  --chart-3: oklch(0.439 var(--nc, 0) var(--nh, 0));
-  --chart-4: oklch(0.371 var(--nc, 0) var(--nh, 0));
-  --chart-5: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --sidebar-foreground: oklch(0.145 var(--nc, 0) var(--nh, 0));
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.97 var(--nc, 0) var(--nh, 0));
-  --sidebar-accent-foreground: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --sidebar-border: oklch(0.922 var(--nc, 0) var(--nh, 0));
-  --sidebar-ring: oklch(0.708 var(--nc, 0) var(--nh, 0));
+  --ink: #171321;
+  --sidebar-ink: #1b1530;
+  --sidebar-ink-elevated: #2a2148;
+  --canvas: #f7f3ec;
+  --card-surface: #fffdf8;
+  --violet: #6d4aff;
+  --violet-soft: #eee9ff;
+  --mint: #35c99e;
+  --amber: #f2a93b;
+  --coral: #ef6461;
+  --background: var(--page-bg, var(--canvas));
+  --foreground: var(--ink);
+  --card: var(--card-surface);
+  --card-foreground: var(--ink);
+  --popover: var(--card-surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--brand, var(--violet));
+  --primary-foreground: var(--brand-foreground, #ffffff);
+  --secondary: var(--violet-soft);
+  --secondary-foreground: #3d2a7a;
+  --muted: #f0e9dc;
+  --muted-foreground: #756d82;
+  --accent: var(--violet-soft);
+  --accent-foreground: #3d2a7a;
+  --destructive: var(--coral);
+  --success: var(--mint);
+  --success-foreground: #07382a;
+  --warning: var(--amber);
+  --warning-foreground: #4a2c00;
+  --info: var(--violet);
+  --info-foreground: #ffffff;
+  --border: #e7dfd2;
+  --input: #ddd2c2;
+  --ring: var(--violet);
+  --chart-1: var(--violet);
+  --chart-2: var(--mint);
+  --chart-3: var(--amber);
+  --chart-4: var(--coral);
+  --chart-5: #756d82;
+  --radius: 0.75rem;
+  --sidebar: var(--sidebar-ink);
+  --sidebar-foreground: #f7f3ec;
+  --sidebar-primary: var(--violet);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--sidebar-ink-elevated);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 12%);
+  --sidebar-ring: #9b82ff;
 }
 
 .dark,
 .dark [data-design] {
-  --background: var(--page-bg-dark, oklch(0.145 var(--nc, 0) var(--nh, 0)));
-  --foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --card: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --card-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --popover: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --popover-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --primary: var(--brand-dark, oklch(0.922 var(--nc, 0) var(--nh, 0)));
-  --primary-foreground: var(--brand-foreground-dark, oklch(0.205 var(--nc, 0) var(--nh, 0)));
-  --secondary: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --secondary-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --muted: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --muted-foreground: oklch(0.708 var(--nc, 0) var(--nh, 0));
-  --accent: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --accent-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --destructive: oklch(0.704 0.191 22.216);
-  --success: oklch(0.72 0.15 150);
-  --success-foreground: oklch(0.2 0.04 150);
-  --warning: oklch(0.82 0.15 80);
-  --warning-foreground: oklch(0.25 0.05 70);
-  --info: oklch(0.72 0.12 245);
-  --info-foreground: oklch(0.2 0.04 245);
-  --border: oklch(1 var(--nc, 0) var(--nh, 0) / 10%);
-  --input: oklch(1 var(--nc, 0) var(--nh, 0) / 15%);
-  --ring: oklch(0.556 var(--nc, 0) var(--nh, 0));
-  --chart-1: oklch(0.87 var(--nc, 0) var(--nh, 0));
-  --chart-2: oklch(0.556 var(--nc, 0) var(--nh, 0));
-  --chart-3: oklch(0.439 var(--nc, 0) var(--nh, 0));
-  --chart-4: oklch(0.371 var(--nc, 0) var(--nh, 0));
-  --chart-5: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --sidebar: oklch(0.205 var(--nc, 0) var(--nh, 0));
-  --sidebar-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.269 var(--nc, 0) var(--nh, 0));
-  --sidebar-accent-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
-  --sidebar-border: oklch(1 var(--nc, 0) var(--nh, 0) / 10%);
-  --sidebar-ring: oklch(0.556 var(--nc, 0) var(--nh, 0));
+  --ink: #f7f3ec;
+  --sidebar-ink: #100b1f;
+  --sidebar-ink-elevated: #211842;
+  --canvas: #120e1d;
+  --card-surface: #1d1730;
+  --violet: #9b82ff;
+  --violet-soft: #2a2148;
+  --background: var(--page-bg-dark, var(--canvas));
+  --foreground: var(--ink);
+  --card: var(--card-surface);
+  --card-foreground: var(--ink);
+  --popover: #241b3d;
+  --popover-foreground: var(--ink);
+  --primary: var(--brand-dark, var(--violet));
+  --primary-foreground: var(--brand-foreground-dark, #171321);
+  --secondary: var(--violet-soft);
+  --secondary-foreground: #eee9ff;
+  --muted: #241b3d;
+  --muted-foreground: #b8aec9;
+  --accent: var(--violet-soft);
+  --accent-foreground: #eee9ff;
+  --destructive: var(--coral);
+  --success: var(--mint);
+  --success-foreground: #07382a;
+  --warning: var(--amber);
+  --warning-foreground: #4a2c00;
+  --info: var(--violet);
+  --info-foreground: #171321;
+  --border: #342a52;
+  --input: #453767;
+  --ring: var(--violet);
+  --chart-1: var(--violet);
+  --chart-2: var(--mint);
+  --chart-3: var(--amber);
+  --chart-4: var(--coral);
+  --chart-5: #b8aec9;
+  --sidebar: var(--sidebar-ink);
+  --sidebar-foreground: #f7f3ec;
+  --sidebar-primary: var(--violet);
+  --sidebar-primary-foreground: #171321;
+  --sidebar-accent: var(--sidebar-ink-elevated);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 12%);
+  --sidebar-ring: var(--violet);
 }
 
 /* ─── Design knobs (src/config/design.ts, docs/design-system.md) ──────────
@@ -145,7 +162,7 @@
    data-motion / data-texture from config; each sets the tokens below, and the
    components in components/ui read only these tokens. Any element with
    data-design + the same attributes previews another look inside it
-   (/dev/directions). */
+   in a preview element. */
 :root,
 [data-design] {
   --control-radius: var(--radius);

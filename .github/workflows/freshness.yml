@@ -1,11 +1,9 @@
 # Fails when a dependency has a new major version that isn't upgraded or held
 # (version-holds.json), or when .nvmrc is behind the newest Node.js LTS.
-# Runs weekly and on every pull request, so going stale can't go unnoticed.
+# Manual-review signal on pull requests. It never upgrades or merges anything.
 name: Freshness
 
 on:
-  schedule:
-    - cron: "0 6 * * 1" # Mondays 06:00 UTC, after auto-upgrade
   pull_request:
   workflow_dispatch:
 

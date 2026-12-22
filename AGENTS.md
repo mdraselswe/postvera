@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Project guide (for AI agents and humans)
 
-Built from **next-starter**. Read `README.md` for the overview, `docs/configuration.md` for where values live, and `docs/adr/` for decisions. For a new product, follow `STARTER-KIT.md` from Prompt 0. Starting a project from the starter: `NEW-PROJECT.md`.
+**Postvera** — Agency OS for social media. Read `README.md`, `docs/architecture/phase-0-foundation.md`, `docs/configuration.md` and `docs/adr/` before changing architecture. This repository is public: never commit secrets, tokens or client data.
 
 Stack: Next.js 16 (App Router, Turbopack, React Compiler, typed routes) · React 19 · TypeScript 6 strict · Tailwind CSS 4 · shadcn/ui on Base UI · zod 4 · Vitest · Playwright + axe · pnpm · Node 26 LTS (`.nvmrc`; Node 24 also works). Exact versions: `package.json`. Held-back majors: `version-holds.json`.
 
@@ -19,20 +19,19 @@ Stack: Next.js 16 (App Router, Turbopack, React Compiler, typed routes) · React
 - `pnpm dev` / `pnpm build` / `pnpm start`
 - `pnpm check` — typecheck + lint + format + unit tests + build. Run before every commit.
 - `pnpm test:e2e` — Playwright + accessibility on the production build (`pnpm build` first)
-- `pnpm mode static|server [--lock] [--host vercel|cloudflare|other]` — render mode, lock (CI builds only this mode), host config
+- Render mode is locked to `server`; do not unlock static mode.
 - `pnpm locales <default> [others…]` — languages (e.g. `pnpm locales bn en`)
-- `pnpm build:other` — build the other render mode (skipped when locked)
 - `pnpm freshness` — fails if a dependency major or Node LTS is behind
-- `pnpm auto-upgrade` — upgrade everything that passes the checks; hold what breaks (CI runs it weekly)
+- Dependency updates are manual-review only; nothing auto-merges.
 - `npx shadcn@latest add <component>` — add UI components (into `src/components/ui`)
 
 ## Rules (non-negotiable)
 
 0. **Verify before you write.** Your training data is outdated. Check APIs in `node_modules/<pkg>/dist/docs` (Next), the package's own docs/changelog, or a docs MCP (Context7). Check versions with `pnpm view <pkg> version`. Never downgrade or add `--force`.
 1. **Config first.** No project-specific value in components: brand/colours/SEO/render mode → `src/config/site.ts`; the look (radius, border, elevation, density, motion, texture) → `src/config/design.ts`; switches → `src/config/features.ts`; fonts → `src/config/fonts.ts`; links → `src/config/routes.ts` + `navigation.ts`; UI text → `src/i18n/messages/<locale>.ts` (every language) via `getT()` (server) / `useT()` (client); page copy/data → `src/content/` as `Record<locale, …>`; languages/time zone/currency → `site.i18n`; private sections → `site.privatePaths`; env → `src/config/env.ts` + `.env.example`. New value? Add it to the schema in `src/config/schema.ts` first.
-2. **Both render modes must build** unless the project is locked (`site.renderLocked`, `pnpm mode server --lock`, with an ADR). Static mode can't use Server Actions, cookies/headers, request-time route handlers, rewrites/redirects, `next/image` optimisation or `"use cache"`. If a feature needs the server, gate it behind `site.render === "server"` or lock the project.
+2. **Server mode is locked** (`site.renderLocked`, ADR 0007). Do not add static-export assumptions. Auth, OAuth callbacks, route handlers and workspace data require the server.
 2a. **Languages:** pages live in `src/app/[locale]/`; link with `localeHref(locale, ROUTES.x)`; never hard-code a language or a `/en` prefix. Dates, numbers and money through `formatter` (`getFormatter` / `useFormatter`). Store time in UTC, money as integer minor units. See docs/adr/0004.
-2b. **Private data:** pages for one signed-in person go under a path in `site.privatePaths` (never cached offline, disallowed in robots). Never `"use cache"` per-person data. Call `clearOfflineCache()` on sign-out. See docs/structure.md and docs/security.md.
+2b. **Private data:** pages for one signed-in person go under a path in `site.privatePaths` (never cached offline, disallowed in robots). Never `"use cache"` per-person data. PWA/offline caching stays disabled unless a private-data cache audit approves it. See docs/structure.md and docs/security.md.
 3. **Imports:** `@/…` aliases in app code. Features import each other only through `@/features/<name>` (their `index.ts`); ESLint enforces it. Files in `src/config/` that scripts use import each other relatively with a `.ts` extension (Node runs them).
 4. **process.env** only in `src/config/env.ts` (ESLint enforces it). Validate every variable with zod.
 5. **TypeScript:** strict + `noUncheckedIndexedAccess`; no `any`, no `!`, no `@ts-ignore`, no disabled lint rules without a written reason.
@@ -60,4 +59,4 @@ Stack: Next.js 16 (App Router, Turbopack, React Compiler, typed routes) · React
 
 ## Definition of done
 
-Acceptance criteria met · works 360px→desktop, light/dark, keyboard · loading/empty/error states · no hard-coded project values · unit + e2e tests green · `pnpm check` passes in the current mode and `pnpm build:other` still builds (unless locked) · every language has the new text · docs/ADR updated if a decision changed.
+Acceptance criteria met · works 360px→desktop, light/dark, keyboard · loading/empty/error states · no hard-coded project values · unit + e2e tests green · `pnpm check` passes in server mode · every language has the new text · docs/ADR updated if a decision changed.

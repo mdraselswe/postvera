@@ -15,7 +15,7 @@ const text = (locale: string) => {
   return messages;
 };
 
-const ROUTES = ["/", "/about"];
+const ROUTES = ["/", "/about", "/app", "/app/calendar", "/app/clients", "/app/content"];
 const OTHER = PREFIXED_LOCALES[0];
 
 test.describe("smoke", () => {
@@ -129,26 +129,46 @@ test.describe("smoke", () => {
     await expect(back).toBeHidden({ timeout: 6000 });
   });
 
-  test("generated SEO and PWA files exist", async ({ request }) => {
-    for (const file of [
-      "/robots.txt",
-      "/sitemap.xml",
-      "/manifest.webmanifest",
-      "/icons/icon-192.png",
-      "/sw.js",
-    ]) {
+  test("generated SEO files exist and private PWA caching stays off", async ({ request }) => {
+    for (const file of ["/robots.txt", "/sitemap.xml", "/icons/icon-192.png"]) {
       expect((await request.get(file)).status(), file).toBe(200);
     }
+    expect(features.pwa).toBe(false);
+    expect((await request.get("/manifest.webmanifest")).status()).toBe(404);
+    expect((await request.get("/sw.js")).status()).toBe(404);
   });
 
-  test("private paths are kept out of robots and the offline cache", async ({ request }) => {
-    const [first] = site.privatePaths;
-    test.skip(!first, "no private paths configured");
+  test("private app paths are kept out of robots and sitemap", async ({ request }) => {
     const robots = await (await request.get("/robots.txt")).text();
-    const sw = await (await request.get("/sw.js")).text();
-    expect(robots).toContain(`Disallow: ${first}`);
-    expect(sw).toContain(JSON.stringify(first));
-    if (OTHER) expect(sw).toContain(JSON.stringify(`/${OTHER}${first}`));
+    const sitemap = await (await request.get("/sitemap.xml")).text();
+    for (const path of site.privatePaths) {
+      expect(robots).toContain(`Disallow: ${path}`);
+      expect(sitemap).not.toContain(`${path}/`);
+    }
+    if (OTHER) expect(robots).toContain(`Disallow: /${OTHER}/app`);
+  });
+
+  test("agency shell navigation reaches foundation screens", async ({ page, isMobile }) => {
+    const messages = text(DEFAULT_LOCALE);
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(messages["app.home.title"]);
+    await expect(page.getByText(messages["app.foundation"]).first()).toBeVisible();
+    const navName = isMobile ? messages["nav.mobile"] : messages["nav.main"];
+    await page
+      .getByRole("navigation", { name: navName })
+      .getByRole("link", { name: messages["app.nav.calendar"] })
+      .click();
+    await expect(page).toHaveURL(/\/app\/calendar\/$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(messages["app.calendar.title"]);
+  });
+
+  test("health endpoint returns safe status", async ({ request }) => {
+    const response = await request.get("/api/health");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    const body = await response.json();
+    expect(body).toMatchObject({ status: "ok", service: "postvera-web", renderMode: "server" });
+    expect(JSON.stringify(body)).not.toMatch(/secret|token|password/i);
   });
 });
 

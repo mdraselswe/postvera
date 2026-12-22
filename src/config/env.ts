@@ -3,14 +3,18 @@ import { RENDER_MODES } from "./schema.ts";
 
 /**
  * The only place that reads process.env (ESLint enforces this).
- * Every variable is listed in .env.example. Add server-only secrets to
- * `serverSchema` and import `serverEnv` only from server code.
  *
- * NEXT_PUBLIC_* values are inlined into the browser bundle at build time, so
- * they must be read with a literal `process.env.NEXT_PUBLIC_X`.
+ * Phase 0 must build and run locally with no real secrets, so integration
+ * variables are optional here. `assertProductionEnv` is the explicit gate
+ * for staging/production once auth, database and connectors are enabled.
+ * Never commit real values: this repository is public.
  */
+const optionalString = z.string().trim().min(1).optional();
+const optionalUrl = z.url().optional();
+const optionalSecret = z.string().trim().min(16).optional();
+
 const publicSchema = z.object({
-  NEXT_PUBLIC_SITE_URL: z.url().optional(),
+  NEXT_PUBLIC_SITE_URL: optionalUrl,
 });
 
 const buildSchema = z.object({
@@ -18,18 +22,106 @@ const buildSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 });
 
-const serverSchema = z.object({
-  // EXAMPLE_API_KEY: z.string().min(1),
+export const serverSchema = z.object({
+  APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
+  APP_VERSION: optionalString,
+
+  // Required in production from Phase 1 (auth + database).
+  DATABASE_URL: optionalString,
+  BETTER_AUTH_SECRET: optionalSecret,
+  BETTER_AUTH_URL: optionalUrl,
+  TOKEN_ENCRYPTION_KEY: optionalSecret,
+
+  // Required when media upload is enabled.
+  R2_ACCOUNT_ID: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalSecret,
+  R2_BUCKET: optionalString,
+  R2_PUBLIC_BASE_URL: optionalUrl,
+
+  // Required when transactional email is enabled.
+  EMAIL_FROM: optionalString,
+  RESEND_API_KEY: optionalSecret,
+
+  // Required when each social connector is enabled.
+  META_APP_ID: optionalString,
+  META_APP_SECRET: optionalSecret,
+  META_REDIRECT_URI: optionalUrl,
+  TIKTOK_CLIENT_KEY: optionalString,
+  TIKTOK_CLIENT_SECRET: optionalSecret,
+  TIKTOK_REDIRECT_URI: optionalUrl,
+
+  // Optional observability.
+  SENTRY_DSN: optionalUrl,
 });
 
+export type ServerEnv = z.infer<typeof serverSchema>;
+
+export const PRODUCTION_REQUIRED_ENV = [
+  "DATABASE_URL",
+  "BETTER_AUTH_SECRET",
+  "BETTER_AUTH_URL",
+  "TOKEN_ENCRYPTION_KEY",
+] as const satisfies readonly (keyof ServerEnv)[];
+
+const valueOrUndefined = (value: string | undefined) => value?.trim() || undefined;
+
 export const publicEnv = publicSchema.parse({
-  NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || undefined,
+  NEXT_PUBLIC_SITE_URL: valueOrUndefined(process.env.NEXT_PUBLIC_SITE_URL),
 });
 
 export const buildEnv = buildSchema.parse({
-  RENDER_MODE: process.env.RENDER_MODE || undefined,
+  RENDER_MODE: valueOrUndefined(process.env.RENDER_MODE),
   NODE_ENV: process.env.NODE_ENV,
 });
 
 /** Server-only values. Never import this from a client component. */
-export const serverEnv = () => serverSchema.parse(process.env);
+export const serverEnv = (): ServerEnv =>
+  serverSchema.parse({
+    APP_ENV: valueOrUndefined(process.env.APP_ENV),
+    APP_VERSION: valueOrUndefined(process.env.APP_VERSION),
+    DATABASE_URL: valueOrUndefined(process.env.DATABASE_URL),
+    BETTER_AUTH_SECRET: valueOrUndefined(process.env.BETTER_AUTH_SECRET),
+    BETTER_AUTH_URL: valueOrUndefined(process.env.BETTER_AUTH_URL),
+    TOKEN_ENCRYPTION_KEY: valueOrUndefined(process.env.TOKEN_ENCRYPTION_KEY),
+    R2_ACCOUNT_ID: valueOrUndefined(process.env.R2_ACCOUNT_ID),
+    R2_ACCESS_KEY_ID: valueOrUndefined(process.env.R2_ACCESS_KEY_ID),
+    R2_SECRET_ACCESS_KEY: valueOrUndefined(process.env.R2_SECRET_ACCESS_KEY),
+    R2_BUCKET: valueOrUndefined(process.env.R2_BUCKET),
+    R2_PUBLIC_BASE_URL: valueOrUndefined(process.env.R2_PUBLIC_BASE_URL),
+    EMAIL_FROM: valueOrUndefined(process.env.EMAIL_FROM),
+    RESEND_API_KEY: valueOrUndefined(process.env.RESEND_API_KEY),
+    META_APP_ID: valueOrUndefined(process.env.META_APP_ID),
+    META_APP_SECRET: valueOrUndefined(process.env.META_APP_SECRET),
+    META_REDIRECT_URI: valueOrUndefined(process.env.META_REDIRECT_URI),
+    TIKTOK_CLIENT_KEY: valueOrUndefined(process.env.TIKTOK_CLIENT_KEY),
+    TIKTOK_CLIENT_SECRET: valueOrUndefined(process.env.TIKTOK_CLIENT_SECRET),
+    TIKTOK_REDIRECT_URI: valueOrUndefined(process.env.TIKTOK_REDIRECT_URI),
+    SENTRY_DSN: valueOrUndefined(process.env.SENTRY_DSN),
+  });
+
+/**
+ * Production gate for later phases. Error messages name variables only;
+ * they never include values.
+ */
+export function assertProductionEnv(env: ServerEnv): void {
+  if (env.APP_ENV === "local") return;
+  const missing = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
+  if (missing.length > 0) {
+    throw new Error(`Missing required ${env.APP_ENV} environment variables: ${missing.join(", ")}`);
+  }
+}
+
+/** Safe booleans for health/status screens. Never returns secret values. */
+export function integrationStatus(env: ServerEnv) {
+  return {
+    database: Boolean(env.DATABASE_URL),
+    auth: Boolean(env.BETTER_AUTH_SECRET && env.BETTER_AUTH_URL),
+    mediaStorage: Boolean(
+      env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET,
+    ),
+    email: Boolean(env.EMAIL_FROM && env.RESEND_API_KEY),
+    meta: Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_REDIRECT_URI),
+    tiktok: Boolean(env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET && env.TIKTOK_REDIRECT_URI),
+  };
+}
