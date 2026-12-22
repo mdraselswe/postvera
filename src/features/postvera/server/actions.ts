@@ -27,8 +27,16 @@ import {
   upsertConnection,
 } from "./connection-service";
 import {
-  createWorkspace,
+  assertInvitationEmailAvailable,
+  assertNotAlreadyOrganizationMember,
+  dispatchInvitationEmail,
   inviteMember,
+  publicInvitation,
+  resendInvitation,
+  revokeInvitation,
+} from "./invitation-service";
+import {
+  createWorkspace,
   loadState,
   persistState,
   scopedState,
@@ -81,6 +89,16 @@ export const actionSchema = z.discriminatedUnion("type", [
     email: z.email(),
     role,
     workspaceId: z.string().min(1).nullable(),
+    locale: z.enum(["bn", "en"]).optional(),
+  }),
+  z.object({
+    type: z.literal("member.invite_resend"),
+    invitationId: z.string().min(1),
+    locale: z.enum(["bn", "en"]).optional(),
+  }),
+  z.object({
+    type: z.literal("member.invite_revoke"),
+    invitationId: z.string().min(1),
   }),
   z.object({
     type: z.literal("brand_kit.update"),
@@ -217,7 +235,7 @@ export const actionSchema = z.discriminatedUnion("type", [
 
 export type PostveraAction = z.infer<typeof actionSchema>;
 
-export async function runAction(actor: ActorContext, raw: unknown) {
+export async function runAction(actor: ActorContext, raw: unknown, options: { origin?: string | null } = {}) {
   const action = actionSchema.parse(raw);
   if (action.type === "organization.onboard") {
     return onboardOrganization(actor, action);
@@ -242,7 +260,44 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       });
       break;
     case "member.invite":
-      result = inviteMember(state, actor, action);
+    case "member.invite_resend": {
+      // Fail closed before creating/rotating an invitation that email
+      // could never deliver outside local development.
+      assertInvitationEmailAvailable();
+      if (action.type === "member.invite") {
+        await assertNotAlreadyOrganizationMember(actor, action);
+      }
+      const { invitation, token } =
+        action.type === "member.invite"
+          ? inviteMember(state, actor, action)
+          : resendInvitation(state, actor, action.invitationId);
+      // Persist first so an emailed token always resolves; delivery status
+      // is recorded by the generic persist after dispatch.
+      await persistState(actor, state);
+      const workspace = invitation.workspaceId
+        ? state.workspaces.find((item) => item.id === invitation.workspaceId)
+        : undefined;
+      const { devAcceptUrl } = await dispatchInvitationEmail({
+        actor,
+        state,
+        invitation,
+        token,
+        locale: action.locale ?? workspace?.locale ?? "bn",
+        origin: options.origin ?? null,
+      });
+      result = {
+        invitation: publicInvitation(invitation),
+        delivery: {
+          status: invitation.deliveryStatus,
+          provider: invitation.deliveryProvider,
+          errorCode: invitation.deliveryErrorCode,
+        },
+        ...(devAcceptUrl ? { devAcceptUrl } : {}),
+      };
+      break;
+    }
+    case "member.invite_revoke":
+      result = { invitation: publicInvitation(revokeInvitation(state, actor, action.invitationId)) };
       break;
     case "media.complete": {
       const media = state.media.find((item) => item.id === action.mediaId);

@@ -112,6 +112,102 @@ state = (await owner.get("/api/postvera/state")).body;
 const workspaceB = state.state.workspaces.find((w) => w.name === "Integration Client B");
 assert(workspaceB, "workspace B in state", state.state.workspaces);
 
+// Invitation flow: invite -> dev outbox link (local, email unconfigured) ->
+// preview -> mismatch refused -> matching signup accepts -> scoped access.
+const inviteeEmail = `integration-invitee-${stamp}@example.test`;
+const invite = await owner.action({
+  type: "member.invite",
+  email: inviteeEmail,
+  role: "client_owner",
+  workspaceId: workspaceA.id,
+  locale: "en",
+});
+assert(invite.status === 200, "create invitation", invite);
+assert(
+  invite.body.result.delivery.status === "not_configured" && invite.body.result.devAcceptUrl,
+  "local invite reports not_configured with labelled dev link",
+  invite.body.result,
+);
+assert(
+  !JSON.stringify(invite.body.state).includes("tokenHash"),
+  "scoped state never contains token hash",
+  invite.body.state.invitations,
+);
+const inviteToken = invite.body.result.devAcceptUrl.split("/").at(-1);
+const duplicateInvite = await owner.action({
+  type: "member.invite",
+  email: inviteeEmail,
+  role: "client_viewer",
+  workspaceId: workspaceA.id,
+});
+assert(duplicateInvite.status === 409, "duplicate pending invitation rejected", duplicateInvite);
+const escalation = await owner.action({
+  type: "member.invite",
+  email: `integration-escalation-${stamp}@example.test`,
+  role: "platform_admin",
+  workspaceId: null,
+});
+assert(escalation.status !== 200, "platform_admin invite rejected", escalation);
+
+const anon = client();
+const preview = await anon.post("/api/postvera/invitations/preview", { token: inviteToken });
+assert(
+  preview.status === 200 && preview.body.status === "pending" && preview.body.email === inviteeEmail,
+  "invitation preview pending",
+  preview,
+);
+const mismatch = client();
+await signup(mismatch, "mismatch");
+const mismatchAccept = await mismatch.post("/api/postvera/invitations/accept", { token: inviteToken });
+assert(mismatchAccept.status === 403, "email mismatch accept refused", mismatchAccept);
+
+const invitee = client();
+await signup(invitee, "invitee");
+const inviteePreview = await invitee.post("/api/postvera/invitations/preview", { token: inviteToken });
+assert(inviteePreview.body.emailMatches === true, "invitee preview matches email", inviteePreview);
+const accepted = await invitee.post("/api/postvera/invitations/accept", { token: inviteToken });
+assert(accepted.status === 200 && accepted.body.status === "accepted", "invitee accepts", accepted);
+const inviteeState = (await invitee.get("/api/postvera/state")).body;
+assert(
+  inviteeState.state.workspaces.length === 1 && inviteeState.state.workspaces[0].id === workspaceA.id,
+  "invitee sees only invited workspace",
+  inviteeState.state.workspaces,
+);
+const reaccept = await invitee.post("/api/postvera/invitations/accept", { token: inviteToken });
+assert(
+  reaccept.status === 200 && reaccept.body.status === "already_accepted",
+  "re-accept is idempotent for same user",
+  reaccept,
+);
+
+// Resend rotates the token; revoke kills the link.
+const secondInvite = await owner.action({
+  type: "member.invite",
+  email: `integration-second-${stamp}@example.test`,
+  role: "client_viewer",
+  workspaceId: workspaceB.id,
+  locale: "en",
+});
+assert(secondInvite.status === 200, "second invitation", secondInvite);
+const secondToken = secondInvite.body.result.devAcceptUrl.split("/").at(-1);
+const resent = await owner.action({
+  type: "member.invite_resend",
+  invitationId: secondInvite.body.result.invitation.id,
+  locale: "en",
+});
+assert(resent.status === 200 && resent.body.result.devAcceptUrl, "resend invitation", resent);
+const resentToken = resent.body.result.devAcceptUrl.split("/").at(-1);
+assert(resentToken !== secondToken, "resend rotates token", resent.body.result);
+const oldPreview = await anon.post("/api/postvera/invitations/preview", { token: secondToken });
+assert(oldPreview.body.status === "invalid", "old token invalid after resend", oldPreview);
+const revoked = await owner.action({
+  type: "member.invite_revoke",
+  invitationId: secondInvite.body.result.invitation.id,
+});
+assert(revoked.status === 200, "revoke invitation", revoked);
+const revokedPreview = await anon.post("/api/postvera/invitations/preview", { token: resentToken });
+assert(revokedPreview.body.status === "revoked", "revoked preview state", revokedPreview);
+
 const content = await owner.action({
   type: "content.create",
   workspaceId: workspaceA.id,

@@ -2,8 +2,14 @@
 
 Agency: create the client workspace, set approval mode (Direct default;
 Client Approval only if the client asked; Notify-only for visibility), set
-package quota, invite the client owner, send this guide. Never ask for social
-passwords — clients connect accounts themselves via OAuth.
+package quota, invite the client owner (Settings or Clients → Invite member:
+email, role, workspace), send this guide. The invitee receives an email with
+a single-use accept link (7-day expiry; resend rotates the link, revoke kills
+it) and must sign in or create an account with the invited email to accept.
+Check the delivery status next to each pending invitation — `failed` means
+resend; outside local development invitations cannot be created until email
+(Resend) is configured. Never ask for social passwords — clients connect
+accounts themselves via OAuth.
 
 Client: sign in, open your workspace, connect Facebook Page (you must be a
 Page admin), Instagram professional account (Business/Creator, linked to the

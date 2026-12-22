@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     assertMutationRequest(request, "postvera-action", 180);
     const actor = await resolveActor(request);
     const body: unknown = await request.json();
-    return Response.json(await runAction(actor, body), {
+    return Response.json(await runAction(actor, body, { origin: new URL(request.url).origin }), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

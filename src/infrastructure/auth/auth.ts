@@ -54,12 +54,15 @@ function createAuth() {
       organization({
         allowUserToCreateOrganization: true,
         creatorRole: "owner",
+        // Postvera invitations (workspace assignment, roles, single-use
+        // token) are owned by invitation-service, not this plugin callback.
+        // If a Better Auth organization invitation is ever created directly,
+        // point at sign-in instead of a token URL we do not honour.
         sendInvitationEmail: async (data) => {
-          const inviteUrl = `${env.BETTER_AUTH_URL}/auth/accept-invitation/${data.id}`;
           await sendEmail({
             to: data.email,
             subject: `Join ${data.organization.name} on Postvera`,
-            text: `${data.inviter.user.name} invited you to ${data.organization.name} on Postvera: ${inviteUrl}`,
+            text: `${data.inviter.user.name} invited you to ${data.organization.name} on Postvera. Sign in with this email address to continue: ${env.BETTER_AUTH_URL}/auth/sign-in`,
           });
         },
       }),

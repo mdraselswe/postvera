@@ -47,6 +47,12 @@ export interface ActorContext {
   role: PostveraRole;
   /** Empty means organization-wide access for owners/admins only. */
   workspaceIds: readonly string[];
+  /**
+   * True when the actor's organization membership itself is org-wide
+   * (owner, platform admin, or an org-wide manager). A workspace-scoped
+   * manager/creator/client has this false even if their role name matches.
+   */
+  orgWide?: boolean;
   /** Per-workspace role overrides; prevents a role in one client leaking to another. */
   workspaceRoles?: Readonly<Record<string, PostveraRole>>;
   demo: boolean;
@@ -119,6 +125,8 @@ export interface MemberRecord {
   createdAt: string;
 }
 
+export type InvitationDeliveryStatus = "pending" | "sent" | "failed" | "not_configured" | "local_outbox";
+
 export interface InvitationRecord {
   id: string;
   organizationId: string;
@@ -126,6 +134,20 @@ export interface InvitationRecord {
   email: string;
   role: PostveraRole;
   status: "pending" | "accepted" | "revoked" | "expired";
+  /**
+   * SHA-256 hash of the single-use accept token. Server-internal only:
+   * scopedState strips it, so it never reaches the browser or exports.
+   * The plaintext token exists only in the invitation email (or the
+   * clearly-labelled local dev outbox link returned once to the inviter).
+   */
+  tokenHash?: string;
+  invitedBy: string | null;
+  deliveryStatus: InvitationDeliveryStatus;
+  deliveryProvider: "resend" | "unconfigured" | "local_outbox" | null;
+  deliveryErrorCode: string | null;
+  lastSentAt: string | null;
+  acceptedAt: string | null;
+  acceptedByUserId: string | null;
   expiresAt: string;
   createdAt: string;
 }

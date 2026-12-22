@@ -78,8 +78,17 @@ const ORG_WIDE_ROLES: ReadonlySet<PostveraRole> = new Set([
   "business_owner",
 ]);
 
+/**
+ * Org-wide actors (owners, platform admin, org-wide managers) can reach
+ * every workspace in their organization. A workspace-scoped manager has
+ * orgWide=false and stays limited to their assigned workspaces.
+ */
+export function isOrgWideActor(actor: ActorContext): boolean {
+  return actor.orgWide ?? ORG_WIDE_ROLES.has(actor.role);
+}
+
 export function roleForWorkspace(actor: ActorContext, workspaceId?: string): PostveraRole {
-  if (!workspaceId || ORG_WIDE_ROLES.has(actor.role)) return actor.role;
+  if (!workspaceId || isOrgWideActor(actor)) return actor.role;
   return actor.workspaceRoles?.[workspaceId] ?? actor.role;
 }
 
@@ -88,7 +97,7 @@ export function hasPermission(actor: ActorContext, permission: Permission, works
 }
 
 export function canAccessWorkspace(actor: ActorContext, workspaceId: string): boolean {
-  if (ORG_WIDE_ROLES.has(actor.role)) return true;
+  if (isOrgWideActor(actor)) return true;
   return actor.workspaceIds.includes(workspaceId);
 }
 
@@ -111,6 +120,25 @@ export function requirePermission(actor: ActorContext, permission: Permission, w
     // leaking another client's existence.
     throw new PostveraError("not_found", "Workspace not found", 404);
   }
+}
+
+/**
+ * Who may see/manage an invitation. Workspace invitations need member.invite
+ * in that workspace; org-wide invitations are only for org-wide actors, so a
+ * client owner never sees agency-wide invites (or their email addresses).
+ */
+export function canViewInvitation(
+  actor: ActorContext,
+  invitation: { organizationId: string; workspaceId: string | null },
+): boolean {
+  if (invitation.organizationId !== actor.organizationId) return false;
+  if (invitation.workspaceId) {
+    return (
+      canAccessWorkspace(actor, invitation.workspaceId) &&
+      hasPermission(actor, "member.invite", invitation.workspaceId)
+    );
+  }
+  return isOrgWideActor(actor) && hasPermission(actor, "member.invite");
 }
 
 export function assertWorkspaceScope(

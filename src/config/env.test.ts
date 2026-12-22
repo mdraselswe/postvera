@@ -23,6 +23,9 @@ describe("Postvera environment schema", () => {
     const env = serverSchema.parse({ APP_ENV: "production" });
     expect(() => assertProductionEnv(env)).toThrow(/DATABASE_URL/);
     expect(() => assertProductionEnv(env)).toThrow(/TOKEN_ENCRYPTION_KEY/);
+    // Invitations + email verification need a provider outside local.
+    expect(() => assertProductionEnv(env)).toThrow(/EMAIL_FROM/);
+    expect(() => assertProductionEnv(env)).toThrow(/RESEND_API_KEY/);
   });
 });
 

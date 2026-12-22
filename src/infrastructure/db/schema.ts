@@ -197,11 +197,24 @@ export const postveraInvitations = pgTable(
     email: text("email").notNull(),
     role: text("role").notNull(),
     status: text("status").notNull().default("pending"),
+    // SHA-256 of the single-use accept token; plaintext is never stored.
     tokenHash: text("token_hash").notNull(),
+    invitedBy: text("invited_by"),
+    deliveryStatus: text("delivery_status").notNull().default("pending"),
+    deliveryProvider: text("delivery_provider"),
+    deliveryErrorCode: text("delivery_error_code"),
+    lastSentAt: ts("last_sent_at"),
+    acceptedAt: ts("accepted_at"),
+    acceptedByUserId: text("accepted_by_user_id"),
     expiresAt: ts("expires_at").notNull(),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
-  (table) => [index("postvera_invitation_email_idx").on(table.email)],
+  (table) => [
+    index("postvera_invitation_email_idx").on(table.email),
+    uniqueIndex("postvera_invitation_token_hash_unique").on(table.tokenHash),
+    index("postvera_invitation_org_status_idx").on(table.organizationId, table.status),
+  ],
 );
 
 export const postveraBrandKits = pgTable("postvera_brand_kits", {

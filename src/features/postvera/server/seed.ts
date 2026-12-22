@@ -13,6 +13,7 @@ export const DEMO_ACTORS: ActorContext[] = [
     organizationType: "agency",
     role: "agency_owner",
     workspaceIds: [],
+    orgWide: true,
     demo: true,
   },
   {
@@ -43,6 +44,7 @@ export const DEMO_ACTORS: ActorContext[] = [
     organizationType: "business",
     role: "business_owner",
     workspaceIds: [],
+    orgWide: true,
     demo: true,
   },
   {
@@ -53,6 +55,18 @@ export const DEMO_ACTORS: ActorContext[] = [
     organizationType: "agency",
     role: "platform_admin",
     workspaceIds: [],
+    orgWide: true,
+    demo: true,
+  },
+  {
+    userId: "demo-agency-manager",
+    email: "manager@demo.postvera.local",
+    name: "Demo Agency Manager",
+    organizationId: "org-demo-agency",
+    organizationType: "agency",
+    role: "agency_manager",
+    workspaceIds: [],
+    orgWide: true,
     demo: true,
   },
 ];

@@ -33,10 +33,19 @@ pnpm worker
 
 ## Integration groups (all-or-nothing in production)
 
+Email (`EMAIL_FROM/RESEND_API_KEY`, Resend with a verified sender domain) is
+required in staging/production: email verification is mandatory there and
+invitation accept links are delivered by email. Without it the app fails
+startup validation, and invitation creation also fails closed with
+`email_not_configured` before creating an undeliverable invite. Locally,
+invitations without a provider record `not_configured`/`local_outbox`
+delivery and return a clearly-labelled one-time dev accept link to the
+inviter; that link is never returned outside `APP_ENV=local`.
+
 Partial groups fail production startup validation: R2
-(`R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET`), email
-(`EMAIL_FROM/RESEND_API_KEY`), Meta (`META_APP_ID/META_APP_SECRET/META_REDIRECT_URI`),
-TikTok (`TIKTOK_CLIENT_KEY/TIKTOK_CLIENT_SECRET/TIKTOK_REDIRECT_URI`).
+(`R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET`), Meta
+(`META_APP_ID/META_APP_SECRET/META_REDIRECT_URI`), TikTok
+(`TIKTOK_CLIENT_KEY/TIKTOK_CLIENT_SECRET/TIKTOK_REDIRECT_URI`).
 `TIKTOK_DIRECT_POST_ENABLED` stays `false` until the Direct Post audit passes.
 `POSTVERA_PLATFORM_ADMIN_EMAILS` is a comma-separated allowlist for plan/admin
 actions. Web and worker need the same `DATABASE_URL` and `TOKEN_ENCRYPTION_KEY`;

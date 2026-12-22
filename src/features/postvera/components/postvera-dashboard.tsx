@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ActorContext, PostveraState } from "@/domain/postvera/types";
 import { useT } from "@/i18n/client";
+import { InvitationsPanel } from "./invitations-panel";
 
 interface StateResponse {
   actor: ActorContext;
@@ -18,6 +19,7 @@ interface StateResponse {
 
 const DEMO_ACTORS = [
   ["demo-agency-owner", "Agency owner"],
+  ["demo-agency-manager", "Agency manager"],
   ["demo-creator", "Content creator (A+B only)"],
   ["demo-client-a", "Client A owner"],
   ["demo-business-owner", "Business owner"],
@@ -137,6 +139,19 @@ export function DashboardFrame({
                   {label}
                 </option>
               ))}
+              {/* Members who joined by accepting a demo invitation. */}
+              {data.state.members
+                .filter(
+                  (member, index, rows) =>
+                    member.status === "active" &&
+                    !DEMO_ACTORS.some(([value]) => value === member.userId) &&
+                    rows.findIndex((row) => row.userId === member.userId) === index,
+                )
+                .map((member) => (
+                  <option key={member.userId} value={member.userId}>
+                    {member.name} ({member.role.replaceAll("_", " ")})
+                  </option>
+                ))}
             </select>
           </label>
         ) : null}
@@ -155,7 +170,7 @@ export function ClientsDashboard() {
   const t = useT();
   return (
     <DashboardFrame title={t("app.clients.title")}>
-      {({ state, act }) => (
+      {({ state, act, actor }) => (
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <section className="grid gap-3" aria-label={t("app.workspaces")}>
             {state.workspaces.map((workspace) => {
@@ -266,66 +281,16 @@ export function ClientsDashboard() {
                 <Button type="submit">{t("app.create")}</Button>
               </form>
             </Card>
+            <InvitationsPanel key={actor.userId} state={state} actor={actor} act={act} />
             <Card className="p-5">
-              <h2 className="font-heading text-lg font-bold">{t("app.invite")}</h2>
-              <form
-                className="mt-4 grid gap-3"
-                onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  act({
-                    type: "member.invite",
-                    email: String(form.get("email")),
-                    role: String(form.get("role")),
-                    workspaceId: String(form.get("workspaceId")) || null,
-                  })
-                    .then(() => toast.success(t("app.saved")))
-                    .catch((error: Error) => toast.error(error.message));
-                }}
-              >
-                <Label>
-                  {t("app.email")}
-                  <Input name="email" type="email" required />
-                </Label>
-                <Label>
-                  {t("app.role")}
-                  <select name="role" className="min-h-11 w-full rounded-xl border border-input bg-card px-3">
-                    <option value="content_creator">Content creator</option>
-                    <option value="agency_manager">Agency manager</option>
-                    <option value="client_owner">Client owner</option>
-                    <option value="client_approver">Client approver</option>
-                    <option value="client_viewer">Client viewer</option>
-                  </select>
-                </Label>
-                <Label>
-                  {t("app.workspaces")}
-                  <select
-                    name="workspaceId"
-                    className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
-                  >
-                    <option value="">Organization</option>
-                    {state.workspaces.map((workspace) => (
-                      <option key={workspace.id} value={workspace.id}>
-                        {workspace.name}
-                      </option>
-                    ))}
-                  </select>
-                </Label>
-                <Button type="submit">{t("app.sendInvite")}</Button>
-              </form>
-              <h3 className="mt-6 font-semibold">{t("app.members")}</h3>
+              <h2 className="font-heading text-lg font-bold">{t("app.members")}</h2>
               <ul className="mt-2 grid gap-1 text-sm text-muted-foreground">
                 {state.members.map((member) => (
                   <li key={member.id}>
-                    {member.name} · {member.role}
-                  </li>
-                ))}
-              </ul>
-              <h3 className="mt-4 font-semibold">{t("app.invitations")}</h3>
-              <ul className="mt-2 grid gap-1 text-sm text-muted-foreground">
-                {state.invitations.map((invite) => (
-                  <li key={invite.id}>
-                    {invite.email} · {invite.role} · {invite.status}
+                    {member.name} · {member.email} · {member.role.replaceAll("_", " ")}
+                    {member.workspaceId
+                      ? ` · ${state.workspaces.find((item) => item.id === member.workspaceId)?.name ?? ""}`
+                      : ""}
                   </li>
                 ))}
               </ul>

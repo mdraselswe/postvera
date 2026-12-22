@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { isDemoMode, serverEnv } from "@/config/env";
-import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
+import {
+  canViewInvitation,
+  isOrgWideActor,
+  PostveraError,
+  requirePermission,
+} from "@/domain/postvera/permissions";
 import type {
   ActorContext,
   ApprovalMode,
@@ -34,9 +39,36 @@ export function resetDemoState(): PostveraState {
 }
 
 export function demoActor(actorId: string | null): ActorContext {
-  const actor = DEMO_ACTORS.find((item) => item.userId === actorId) ?? DEMO_ACTORS[0];
-  if (!actor) throw new PostveraError("unauthorized", "Demo actor missing", 401);
-  return actor;
+  const actor = DEMO_ACTORS.find((item) => item.userId === actorId);
+  if (actor) return actor;
+  // Members created by accepting a demo invitation become switchable demo
+  // actors, so the full invite → accept → work flow is usable locally.
+  if (actorId) {
+    const state = demoState();
+    const rows = state.members.filter((item) => item.userId === actorId && item.status === "active");
+    const first = rows[0];
+    if (first) {
+      const orgWideRow = rows.find((item) => item.workspaceId === null);
+      const organization = state.organizations.find((item) => item.id === first.organizationId);
+      return {
+        userId: first.userId,
+        email: first.email,
+        name: first.name,
+        organizationId: first.organizationId,
+        organizationType: organization?.type ?? "agency",
+        role: orgWideRow?.role ?? first.role,
+        workspaceIds: rows.flatMap((item) => (item.workspaceId ? [item.workspaceId] : [])),
+        workspaceRoles: Object.fromEntries(
+          rows.flatMap((item) => (item.workspaceId ? [[item.workspaceId, item.role] as const] : [])),
+        ),
+        orgWide: Boolean(orgWideRow),
+        demo: true,
+      };
+    }
+  }
+  const fallback = DEMO_ACTORS[0];
+  if (!fallback) throw new PostveraError("unauthorized", "Demo actor missing", 401);
+  return fallback;
 }
 
 export function audit(
@@ -81,17 +113,20 @@ export function notify(
   });
 }
 
+/** Invitation copy safe to send to clients: token hash removed. */
+export function stripInvitationTokenHash<T extends { tokenHash?: string }>(invitation: T): T {
+  const copy = { ...invitation };
+  delete copy.tokenHash;
+  return copy;
+}
+
 /** Filter a full state down to what the actor may see. Server-side always. */
 export function scopedState(state: PostveraState, actor: ActorContext): PostveraState {
   const orgWorkspaces = state.workspaces.filter(
     (workspace) => workspace.organizationId === actor.organizationId,
   );
   const visible = orgWorkspaces.filter(
-    (workspace) =>
-      actor.role === "platform_admin" ||
-      actor.role === "agency_owner" ||
-      actor.role === "business_owner" ||
-      actor.workspaceIds.includes(workspace.id),
+    (workspace) => isOrgWideActor(actor) || actor.workspaceIds.includes(workspace.id),
   );
   const visibleIds = new Set(visible.map((workspace) => workspace.id));
   const inScope = <T extends { workspaceId: string }>(rows: T[]) =>
@@ -104,11 +139,11 @@ export function scopedState(state: PostveraState, actor: ActorContext): Postvera
         member.organizationId === actor.organizationId &&
         (member.workspaceId === null || visibleIds.has(member.workspaceId)),
     ),
-    invitations: state.invitations.filter(
-      (invite) =>
-        invite.organizationId === actor.organizationId &&
-        (invite.workspaceId === null || visibleIds.has(invite.workspaceId)),
-    ),
+    // Invitations are manager-only data and the token hash never leaves
+    // the server, even to the inviter.
+    invitations: state.invitations
+      .filter((invite) => canViewInvitation(actor, invite))
+      .map(stripInvitationTokenHash),
     brandKits: inScope(state.brandKits),
     connections: inScope(state.connections),
     media: inScope(state.media),
@@ -226,6 +261,14 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
     email: row.email,
     role: row.role as PostveraRole,
     status: row.status as "pending" | "accepted" | "revoked" | "expired",
+    tokenHash: row.tokenHash,
+    invitedBy: row.invitedBy,
+    deliveryStatus: row.deliveryStatus as PostveraState["invitations"][number]["deliveryStatus"],
+    deliveryProvider: row.deliveryProvider as PostveraState["invitations"][number]["deliveryProvider"],
+    deliveryErrorCode: row.deliveryErrorCode,
+    lastSentAt: row.lastSentAt ? iso(row.lastSentAt) : null,
+    acceptedAt: row.acceptedAt ? iso(row.acceptedAt) : null,
+    acceptedByUserId: row.acceptedByUserId,
     expiresAt: iso(row.expiresAt),
     createdAt: iso(row.createdAt),
   }));
@@ -481,7 +524,13 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         .values(values)
         .onConflictDoUpdate({ target: schema.postveraWorkspaceMembers.id, set: values });
     }
-    for (const invite of scoped.invitations) {
+    // Invitations persist from the unscoped state: scopedState strips the
+    // token hash for the browser, and only invitations this actor may
+    // manage are written (persist never deletes rows it cannot see).
+    for (const invite of state.invitations.filter((item) => canViewInvitation(actor, item))) {
+      // Legacy rows created before real tokens existed get an unusable
+      // random hash; resend rotates in a real token. Never hash the id.
+      invite.tokenHash ??= hashToken(randomUUID());
       const values = {
         id: invite.id,
         organizationId: invite.organizationId,
@@ -489,13 +538,27 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
         email: invite.email,
         role: invite.role,
         status: invite.status,
-        tokenHash: hashToken(invite.id),
+        tokenHash: invite.tokenHash,
+        invitedBy: invite.invitedBy,
+        deliveryStatus: invite.deliveryStatus,
+        deliveryProvider: invite.deliveryProvider,
+        deliveryErrorCode: invite.deliveryErrorCode,
+        lastSentAt: invite.lastSentAt ? new Date(invite.lastSentAt) : null,
+        acceptedAt: invite.acceptedAt ? new Date(invite.acceptedAt) : null,
+        acceptedByUserId: invite.acceptedByUserId,
         expiresAt: new Date(invite.expiresAt),
+        updatedAt: new Date(),
       };
       await tx
         .insert(schema.postveraInvitations)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraInvitations.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraInvitations.id,
+          set: values,
+          // A stale aggregate must never resurrect an invitation that was
+          // concurrently accepted/revoked/expired through the accept flow.
+          setWhere: sql`${schema.postveraInvitations.status} = 'pending' or excluded.status <> 'pending'`,
+        });
     }
     for (const kit of scoped.brandKits) {
       await tx
@@ -764,36 +827,6 @@ export function createWorkspace(state: PostveraState, actor: ActorContext, input
   });
   audit(state, actor, "workspace.created", "workspace", workspace.id, workspace.id);
   return workspace;
-}
-
-export function inviteMember(
-  state: PostveraState,
-  actor: ActorContext,
-  input: { email: string; role: PostveraRole; workspaceId: string | null },
-) {
-  requirePermission(actor, "member.invite", input.workspaceId ?? undefined);
-  const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
-  const memberCount = state.members.filter(
-    (item) => item.organizationId === actor.organizationId && item.status === "active",
-  ).length;
-  if (limits && memberCount >= limits.maxTeamMembers && input.role !== "client_viewer") {
-    throw new PostveraError("plan_limit", "Team member plan limit reached", 403);
-  }
-  const invite = {
-    id: id("invite"),
-    organizationId: actor.organizationId,
-    workspaceId: input.workspaceId,
-    email: input.email.trim().toLowerCase(),
-    role: input.role,
-    status: "pending" as const,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    createdAt: nowIso(),
-  };
-  state.invitations.unshift(invite);
-  audit(state, actor, "member.invited", "invitation", invite.id, input.workspaceId, {
-    role: input.role,
-  });
-  return invite;
 }
 
 export function updateWorkspace(

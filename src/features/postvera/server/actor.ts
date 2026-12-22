@@ -63,6 +63,9 @@ export async function resolveActor(request: Request): Promise<ActorContext> {
     role,
     workspaceIds: scoped.map((item) => item.workspaceId),
     workspaceRoles: Object.fromEntries(scoped.map((item) => [item.workspaceId, item.role as PostveraRole])),
+    // Owners/admins hold org-wide membership; plain members are limited to
+    // their workspace assignments even when their role name is "manager".
+    orgWide: role === "platform_admin" || membership.role === "owner" || membership.role === "admin",
     demo: false,
   };
 }

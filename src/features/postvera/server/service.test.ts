@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createWorkspace, inviteMember, scopedState } from "./service";
+import { inviteMember } from "./invitation-service";
+import { createWorkspace, scopedState } from "./service";
 import { createDemoState, DEMO_ACTORS } from "./seed";
 
 const owner = DEMO_ACTORS[0];

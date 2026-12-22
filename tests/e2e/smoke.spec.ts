@@ -189,6 +189,36 @@ test.describe("smoke", () => {
     expect(response.headers()["content-type"]).toContain("application/json");
   });
 
+  test("demo invitation: invite, dev outbox link, accept, member appears", async ({ page }, testInfo) => {
+    const email = `e2e-invitee-${testInfo.project.name}-${Date.now()}@example.test`;
+    await page.goto("/en/app/settings/");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Role").selectOption("client_viewer");
+    await page.getByLabel(/Workspace \(required/).selectOption({ label: "Client A" });
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    const devLink = page.getByRole("link", { name: /accept-invitation/ });
+    await expect(devLink).toBeVisible();
+    await expect(page.getByText(email)).toBeVisible();
+    await expect(page.getByText(/local dev outbox/).first()).toBeVisible();
+    const href = await devLink.getAttribute("href");
+    expect(href).toContain("/en/auth/accept-invitation/");
+    await page.goto(href ?? "/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Accept invitation");
+    await expect(page.getByText(new RegExp(email.replaceAll(".", "\\.")))).toBeVisible();
+    await page.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(page.getByText(/You have joined/)).toBeVisible();
+    await page.getByRole("link", { name: "Go to Postvera" }).click();
+    await expect(page).toHaveURL(/\/en\/app\/clients\/$/);
+    // The accepted demo member is switchable in the demo actor picker.
+    await expect(page.locator("option", { hasText: "client viewer" }).first()).toBeAttached();
+  });
+
+  test("accept page shows invalid state for a bad token", async ({ page }) => {
+    await page.goto("/en/auth/accept-invitation/not-a-real-token-1234567890/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Accept invitation");
+    await expect(page.getByText(/not valid/)).toBeVisible();
+  });
+
   test("health endpoint returns safe status", async ({ request }) => {
     const response = await request.get("/api/health");
     expect(response.status()).toBe(200);

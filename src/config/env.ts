@@ -71,6 +71,11 @@ export const PRODUCTION_REQUIRED_ENV = [
   "BETTER_AUTH_SECRET",
   "BETTER_AUTH_URL",
   "TOKEN_ENCRYPTION_KEY",
+  // Email verification is required outside local and invitation links are
+  // delivered by email, so a staging/production deploy without a provider
+  // would strand every new member. Fail at boot instead.
+  "EMAIL_FROM",
+  "RESEND_API_KEY",
 ] as const satisfies readonly (keyof ServerEnv)[];
 
 const valueOrUndefined = (value: string | undefined) => value?.trim() || undefined;
