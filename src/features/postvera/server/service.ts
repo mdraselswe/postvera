@@ -1,0 +1,516 @@
+import { createHash, randomUUID } from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import { isDemoMode, serverEnv } from "@/config/env";
+import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
+import type {
+  ActorContext,
+  ApprovalMode,
+  OrganizationType,
+  PostveraRole,
+  PostveraState,
+} from "@/domain/postvera/types";
+import { getDb, schema } from "@/infrastructure/db/client";
+import { createDemoState, DEMO_ACTORS } from "./seed";
+
+export const id = (prefix: string) => `${prefix}-${randomUUID()}`;
+export const nowIso = () => new Date().toISOString();
+export const slugify = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "workspace";
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+// Demo state lives in-process only. It is never used outside local demo mode.
+const globalDemo = globalThis as typeof globalThis & { __postveraDemoState?: PostveraState };
+export function demoState(): PostveraState {
+  globalDemo.__postveraDemoState ??= createDemoState();
+  return globalDemo.__postveraDemoState;
+}
+export function resetDemoState(): PostveraState {
+  globalDemo.__postveraDemoState = createDemoState();
+  return globalDemo.__postveraDemoState;
+}
+
+export function demoActor(actorId: string | null): ActorContext {
+  const actor = DEMO_ACTORS.find((item) => item.userId === actorId) ?? DEMO_ACTORS[0];
+  if (!actor) throw new PostveraError("unauthorized", "Demo actor missing", 401);
+  return actor;
+}
+
+export function audit(
+  state: PostveraState,
+  actor: ActorContext,
+  action: string,
+  entityType: string,
+  entityId: string,
+  workspaceId: string | null = null,
+  metadata: Record<string, string | number | boolean | null> = {},
+): void {
+  state.auditLogs.unshift({
+    id: id("audit"),
+    organizationId: actor.organizationId,
+    workspaceId,
+    actorId: actor.userId,
+    action,
+    entityType,
+    entityId,
+    metadata,
+    createdAt: nowIso(),
+  });
+}
+
+export function notify(
+  state: PostveraState,
+  workspaceId: string | null,
+  userId: string | null,
+  kind: string,
+  title: string,
+  body: string,
+): void {
+  state.notifications.unshift({
+    id: id("notification"),
+    workspaceId,
+    userId,
+    kind,
+    title,
+    body,
+    readAt: null,
+    createdAt: nowIso(),
+  });
+}
+
+/** Filter a full state down to what the actor may see. Server-side always. */
+export function scopedState(state: PostveraState, actor: ActorContext): PostveraState {
+  const orgWorkspaces = state.workspaces.filter(
+    (workspace) => workspace.organizationId === actor.organizationId,
+  );
+  const visible = orgWorkspaces.filter(
+    (workspace) =>
+      actor.role === "platform_admin" ||
+      actor.role === "agency_owner" ||
+      actor.role === "business_owner" ||
+      actor.workspaceIds.includes(workspace.id),
+  );
+  const visibleIds = new Set(visible.map((workspace) => workspace.id));
+  const inScope = <T extends { workspaceId: string }>(rows: T[]) =>
+    rows.filter((row) => visibleIds.has(row.workspaceId));
+  return {
+    organizations: state.organizations.filter((org) => org.id === actor.organizationId),
+    workspaces: visible,
+    members: state.members.filter(
+      (member) =>
+        member.organizationId === actor.organizationId &&
+        (member.workspaceId === null || visibleIds.has(member.workspaceId)),
+    ),
+    invitations: state.invitations.filter(
+      (invite) =>
+        invite.organizationId === actor.organizationId &&
+        (invite.workspaceId === null || visibleIds.has(invite.workspaceId)),
+    ),
+    brandKits: inScope(state.brandKits),
+    connections: inScope(state.connections),
+    media: inScope(state.media),
+    contents: inScope(state.contents),
+    variants: inScope(state.variants),
+    publications: inScope(state.publications),
+    attempts: inScope(state.attempts),
+    comments: inScope(state.comments),
+    packagePeriods: inScope(state.packagePeriods),
+    quotaLedger: inScope(state.quotaLedger),
+    postingSlots: inScope(state.postingSlots),
+    notifications: state.notifications.filter(
+      (item) =>
+        item.userId === actor.userId || (item.workspaceId !== null && visibleIds.has(item.workspaceId)),
+    ),
+    auditLogs: state.auditLogs.filter(
+      (item) =>
+        item.organizationId === actor.organizationId &&
+        (item.workspaceId === null || visibleIds.has(item.workspaceId)),
+    ),
+    outbox: inScope(state.outbox),
+    planLimits: state.planLimits.filter((item) => item.organizationId === actor.organizationId),
+  };
+}
+
+const emptyState = (): PostveraState => ({
+  organizations: [],
+  workspaces: [],
+  members: [],
+  invitations: [],
+  brandKits: [],
+  connections: [],
+  media: [],
+  contents: [],
+  variants: [],
+  publications: [],
+  attempts: [],
+  comments: [],
+  packagePeriods: [],
+  quotaLedger: [],
+  postingSlots: [],
+  notifications: [],
+  auditLogs: [],
+  outbox: [],
+  planLimits: [],
+});
+
+const iso = (value: Date | string | null) =>
+  value instanceof Date ? value.toISOString() : (value ?? nowIso());
+
+/** Load the actor organization's state from PostgreSQL. */
+export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
+  const db = getDb();
+  const state = emptyState();
+  const [org] = await db
+    .select()
+    .from(schema.organization)
+    .where(eq(schema.organization.id, actor.organizationId));
+  const [profile] = await db
+    .select()
+    .from(schema.postveraOrganizations)
+    .where(eq(schema.postveraOrganizations.id, actor.organizationId));
+  if (org) {
+    state.organizations.push({
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      type: (profile?.type as OrganizationType) ?? actor.organizationType,
+      plan: profile?.plan ?? "starter",
+      createdAt: iso(org.createdAt),
+    });
+  }
+  const workspaces = await db
+    .select()
+    .from(schema.postveraWorkspaces)
+    .where(eq(schema.postveraWorkspaces.organizationId, actor.organizationId));
+  state.workspaces = workspaces.map((row) => ({
+    id: row.id,
+    organizationId: row.organizationId,
+    name: row.name,
+    slug: row.slug,
+    industry: row.industry,
+    country: row.country,
+    timezone: row.timezone,
+    locale: row.locale === "en" ? "en" : "bn",
+    approvalMode: row.approvalMode as ApprovalMode,
+    paused: row.paused,
+    onboardingStep: row.onboardingStep,
+    createdAt: iso(row.createdAt),
+  }));
+  const workspaceIds = state.workspaces.map((workspace) => workspace.id);
+  const members = await db
+    .select()
+    .from(schema.postveraWorkspaceMembers)
+    .where(eq(schema.postveraWorkspaceMembers.organizationId, actor.organizationId));
+  state.members = members.map((row) => ({
+    id: row.id,
+    organizationId: row.organizationId,
+    workspaceId: row.workspaceId,
+    userId: row.userId,
+    email: row.email,
+    name: row.name,
+    role: row.role as PostveraRole,
+    status: row.status as "active" | "invited" | "revoked",
+    createdAt: iso(row.createdAt),
+  }));
+  const invitations = await db
+    .select()
+    .from(schema.postveraInvitations)
+    .where(eq(schema.postveraInvitations.organizationId, actor.organizationId));
+  state.invitations = invitations.map((row) => ({
+    id: row.id,
+    organizationId: row.organizationId,
+    workspaceId: row.workspaceId,
+    email: row.email,
+    role: row.role as PostveraRole,
+    status: row.status as "pending" | "accepted" | "revoked" | "expired",
+    expiresAt: iso(row.expiresAt),
+    createdAt: iso(row.createdAt),
+  }));
+  if (workspaceIds.length > 0) {
+    const brandKits = await db
+      .select()
+      .from(schema.postveraBrandKits)
+      .where(inArray(schema.postveraBrandKits.workspaceId, workspaceIds));
+    state.brandKits = brandKits.map((row) => ({
+      workspaceId: row.workspaceId,
+      logoMediaId: row.logoMediaId,
+      primaryColor: row.primaryColor,
+      tone: row.tone,
+      dos: row.dos,
+      donts: row.donts,
+      hashtags: row.hashtags,
+    }));
+  }
+  const [limits] = await db
+    .select()
+    .from(schema.postveraPlanLimits)
+    .where(eq(schema.postveraPlanLimits.organizationId, actor.organizationId));
+  if (limits) state.planLimits.push(limits);
+  const audits = await db
+    .select()
+    .from(schema.postveraAuditLogs)
+    .where(eq(schema.postveraAuditLogs.organizationId, actor.organizationId));
+  state.auditLogs = audits.map((row) => ({ ...row, createdAt: iso(row.createdAt) }));
+  return state;
+}
+
+/**
+ * Persist the actor organization's aggregate in one transaction.
+ * Pilot-scale upsert sync: domain service remains the single writer and
+ * every row is organization/workspace scoped before it reaches here.
+ */
+export async function persistDbState(actor: ActorContext, state: PostveraState): Promise<void> {
+  const db = getDb();
+  const scoped = scopedState(state, actor);
+  await db.transaction(async (tx) => {
+    for (const org of scoped.organizations) {
+      await tx
+        .insert(schema.postveraOrganizations)
+        .values({ id: org.id, type: org.type, plan: org.plan })
+        .onConflictDoUpdate({
+          target: schema.postveraOrganizations.id,
+          set: { type: org.type, plan: org.plan, updatedAt: new Date() },
+        });
+    }
+    for (const workspace of scoped.workspaces) {
+      const values = {
+        id: workspace.id,
+        organizationId: workspace.organizationId,
+        name: workspace.name,
+        slug: workspace.slug,
+        industry: workspace.industry,
+        country: workspace.country,
+        timezone: workspace.timezone,
+        locale: workspace.locale,
+        approvalMode: workspace.approvalMode,
+        paused: workspace.paused,
+        onboardingStep: workspace.onboardingStep,
+      };
+      await tx
+        .insert(schema.postveraWorkspaces)
+        .values(values)
+        .onConflictDoUpdate({
+          target: schema.postveraWorkspaces.id,
+          set: { ...values, updatedAt: new Date() },
+        });
+    }
+    for (const member of scoped.members) {
+      if (!member.workspaceId) continue;
+      const values = {
+        id: member.id,
+        organizationId: member.organizationId,
+        workspaceId: member.workspaceId,
+        userId: member.userId,
+        email: member.email,
+        name: member.name,
+        role: member.role,
+        status: member.status,
+      };
+      await tx
+        .insert(schema.postveraWorkspaceMembers)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraWorkspaceMembers.id, set: values });
+    }
+    for (const invite of scoped.invitations) {
+      const values = {
+        id: invite.id,
+        organizationId: invite.organizationId,
+        workspaceId: invite.workspaceId,
+        email: invite.email,
+        role: invite.role,
+        status: invite.status,
+        tokenHash: hashToken(invite.id),
+        expiresAt: new Date(invite.expiresAt),
+      };
+      await tx
+        .insert(schema.postveraInvitations)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraInvitations.id, set: values });
+    }
+    for (const kit of scoped.brandKits) {
+      await tx
+        .insert(schema.postveraBrandKits)
+        .values(kit)
+        .onConflictDoUpdate({
+          target: schema.postveraBrandKits.workspaceId,
+          set: { ...kit, updatedAt: new Date() },
+        });
+    }
+    for (const limits of scoped.planLimits) {
+      await tx
+        .insert(schema.postveraPlanLimits)
+        .values(limits)
+        .onConflictDoUpdate({
+          target: schema.postveraPlanLimits.organizationId,
+          set: { ...limits, updatedAt: new Date() },
+        });
+    }
+    for (const log of scoped.auditLogs.slice(0, 200)) {
+      await tx
+        .insert(schema.postveraAuditLogs)
+        .values({ ...log, createdAt: new Date(log.createdAt) })
+        .onConflictDoNothing();
+    }
+  });
+}
+
+export async function loadState(actor: ActorContext): Promise<PostveraState> {
+  return actor.demo ? demoState() : loadDbState(actor);
+}
+
+export async function persistState(actor: ActorContext, state: PostveraState): Promise<void> {
+  if (!actor.demo) await persistDbState(actor, state);
+}
+
+export function assertDemoAllowed(): void {
+  if (!isDemoMode(serverEnv())) {
+    throw new PostveraError("demo_disabled", "Demo mode is disabled", 403);
+  }
+}
+
+export function getWorkspace(state: PostveraState, actor: ActorContext, workspaceId: string) {
+  const workspace = state.workspaces.find(
+    (item) => item.id === workspaceId && item.organizationId === actor.organizationId,
+  );
+  if (!workspace) throw new PostveraError("not_found", "Workspace not found", 404);
+  requirePermission(actor, "workspace.view", workspaceId);
+  return workspace;
+}
+
+export interface CreateWorkspaceInput {
+  name: string;
+  industry?: string;
+  country?: string;
+  timezone?: string;
+  locale?: "bn" | "en";
+  approvalMode?: ApprovalMode;
+  quotaTotal?: number;
+}
+
+export function createWorkspace(state: PostveraState, actor: ActorContext, input: CreateWorkspaceInput) {
+  requirePermission(actor, "workspace.create");
+  const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
+  const count = state.workspaces.filter((item) => item.organizationId === actor.organizationId).length;
+  if (limits && count >= limits.maxWorkspaces) {
+    throw new PostveraError("plan_limit", "Workspace plan limit reached", 403);
+  }
+  const workspace = {
+    id: id("ws"),
+    organizationId: actor.organizationId,
+    name: input.name.trim(),
+    slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}`,
+    industry: input.industry ?? "",
+    country: input.country ?? "BD",
+    timezone: input.timezone ?? "Asia/Dhaka",
+    locale: input.locale ?? "bn",
+    approvalMode: input.approvalMode ?? "direct",
+    paused: false,
+    onboardingStep: 1,
+    createdAt: nowIso(),
+  };
+  state.workspaces.push(workspace);
+  state.brandKits.push({
+    workspaceId: workspace.id,
+    logoMediaId: null,
+    primaryColor: "#6D4AFF",
+    tone: "",
+    dos: "",
+    donts: "",
+    hashtags: [],
+  });
+  const start = new Date();
+  start.setUTCDate(1);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  end.setUTCMilliseconds(-1);
+  state.packagePeriods.push({
+    id: id("period"),
+    workspaceId: workspace.id,
+    label: start.toISOString().slice(0, 7),
+    startsAt: start.toISOString(),
+    endsAt: end.toISOString(),
+    quotaTotal: input.quotaTotal ?? 12,
+  });
+  audit(state, actor, "workspace.created", "workspace", workspace.id, workspace.id);
+  return workspace;
+}
+
+export function inviteMember(
+  state: PostveraState,
+  actor: ActorContext,
+  input: { email: string; role: PostveraRole; workspaceId: string | null },
+) {
+  requirePermission(actor, "member.invite", input.workspaceId ?? undefined);
+  const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
+  const memberCount = state.members.filter(
+    (item) => item.organizationId === actor.organizationId && item.status === "active",
+  ).length;
+  if (limits && memberCount >= limits.maxTeamMembers && input.role !== "client_viewer") {
+    throw new PostveraError("plan_limit", "Team member plan limit reached", 403);
+  }
+  const invite = {
+    id: id("invite"),
+    organizationId: actor.organizationId,
+    workspaceId: input.workspaceId,
+    email: input.email.trim().toLowerCase(),
+    role: input.role,
+    status: "pending" as const,
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    createdAt: nowIso(),
+  };
+  state.invitations.unshift(invite);
+  audit(state, actor, "member.invited", "invitation", invite.id, input.workspaceId, {
+    role: input.role,
+  });
+  return invite;
+}
+
+export function updateWorkspace(
+  state: PostveraState,
+  actor: ActorContext,
+  workspaceId: string,
+  patch: Partial<{
+    name: string;
+    industry: string;
+    timezone: string;
+    approvalMode: ApprovalMode;
+    paused: boolean;
+    onboardingStep: number;
+  }>,
+) {
+  requirePermission(actor, "workspace.manage", workspaceId);
+  const workspace = getWorkspace(state, actor, workspaceId);
+  Object.assign(workspace, patch);
+  audit(state, actor, "workspace.updated", "workspace", workspaceId, workspaceId);
+  return workspace;
+}
+
+export function updateBrandKit(
+  state: PostveraState,
+  actor: ActorContext,
+  workspaceId: string,
+  patch: Partial<{ primaryColor: string; tone: string; dos: string; donts: string; hashtags: string[] }>,
+) {
+  requirePermission(actor, "workspace.manage", workspaceId);
+  getWorkspace(state, actor, workspaceId);
+  let kit = state.brandKits.find((item) => item.workspaceId === workspaceId);
+  if (!kit) {
+    kit = {
+      workspaceId,
+      logoMediaId: null,
+      primaryColor: "#6D4AFF",
+      tone: "",
+      dos: "",
+      donts: "",
+      hashtags: [],
+    };
+    state.brandKits.push(kit);
+  }
+  Object.assign(kit, patch);
+  audit(state, actor, "brand_kit.updated", "brand_kit", workspaceId, workspaceId);
+  return kit;
+}

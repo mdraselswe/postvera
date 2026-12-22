@@ -25,12 +25,15 @@ const buildSchema = z.object({
 export const serverSchema = z.object({
   APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
   APP_VERSION: optionalString,
+  POSTVERA_DEMO_MODE: z.enum(["true", "false"]).default("false"),
+  POSTVERA_PLATFORM_ADMIN_EMAILS: optionalString,
 
   // Required in production from Phase 1 (auth + database).
   DATABASE_URL: optionalString,
   BETTER_AUTH_SECRET: optionalSecret,
   BETTER_AUTH_URL: optionalUrl,
   TOKEN_ENCRYPTION_KEY: optionalSecret,
+  TOKEN_ENCRYPTION_KEY_VERSION: z.coerce.number().int().positive().default(1),
 
   // Required when media upload is enabled.
   R2_ACCOUNT_ID: optionalString,
@@ -47,9 +50,12 @@ export const serverSchema = z.object({
   META_APP_ID: optionalString,
   META_APP_SECRET: optionalSecret,
   META_REDIRECT_URI: optionalUrl,
+  META_GRAPH_VERSION: optionalString,
+  META_DATA_DELETION_CALLBACK_URL: optionalUrl,
   TIKTOK_CLIENT_KEY: optionalString,
   TIKTOK_CLIENT_SECRET: optionalSecret,
   TIKTOK_REDIRECT_URI: optionalUrl,
+  TIKTOK_DIRECT_POST_ENABLED: z.enum(["true", "false"]).default("false"),
 
   // Optional observability.
   SENTRY_DSN: optionalUrl,
@@ -80,10 +86,13 @@ export const serverEnv = (): ServerEnv =>
   serverSchema.parse({
     APP_ENV: valueOrUndefined(process.env.APP_ENV),
     APP_VERSION: valueOrUndefined(process.env.APP_VERSION),
+    POSTVERA_DEMO_MODE: valueOrUndefined(process.env.POSTVERA_DEMO_MODE),
+    POSTVERA_PLATFORM_ADMIN_EMAILS: valueOrUndefined(process.env.POSTVERA_PLATFORM_ADMIN_EMAILS),
     DATABASE_URL: valueOrUndefined(process.env.DATABASE_URL),
     BETTER_AUTH_SECRET: valueOrUndefined(process.env.BETTER_AUTH_SECRET),
     BETTER_AUTH_URL: valueOrUndefined(process.env.BETTER_AUTH_URL),
     TOKEN_ENCRYPTION_KEY: valueOrUndefined(process.env.TOKEN_ENCRYPTION_KEY),
+    TOKEN_ENCRYPTION_KEY_VERSION: valueOrUndefined(process.env.TOKEN_ENCRYPTION_KEY_VERSION),
     R2_ACCOUNT_ID: valueOrUndefined(process.env.R2_ACCOUNT_ID),
     R2_ACCESS_KEY_ID: valueOrUndefined(process.env.R2_ACCESS_KEY_ID),
     R2_SECRET_ACCESS_KEY: valueOrUndefined(process.env.R2_SECRET_ACCESS_KEY),
@@ -94,9 +103,12 @@ export const serverEnv = (): ServerEnv =>
     META_APP_ID: valueOrUndefined(process.env.META_APP_ID),
     META_APP_SECRET: valueOrUndefined(process.env.META_APP_SECRET),
     META_REDIRECT_URI: valueOrUndefined(process.env.META_REDIRECT_URI),
+    META_GRAPH_VERSION: valueOrUndefined(process.env.META_GRAPH_VERSION),
+    META_DATA_DELETION_CALLBACK_URL: valueOrUndefined(process.env.META_DATA_DELETION_CALLBACK_URL),
     TIKTOK_CLIENT_KEY: valueOrUndefined(process.env.TIKTOK_CLIENT_KEY),
     TIKTOK_CLIENT_SECRET: valueOrUndefined(process.env.TIKTOK_CLIENT_SECRET),
     TIKTOK_REDIRECT_URI: valueOrUndefined(process.env.TIKTOK_REDIRECT_URI),
+    TIKTOK_DIRECT_POST_ENABLED: valueOrUndefined(process.env.TIKTOK_DIRECT_POST_ENABLED),
     SENTRY_DSN: valueOrUndefined(process.env.SENTRY_DSN),
   });
 
@@ -104,7 +116,16 @@ export const serverEnv = (): ServerEnv =>
  * Production gate for later phases. Error messages name variables only;
  * they never include values.
  */
+export function isDemoMode(env: ServerEnv): boolean {
+  if (env.APP_ENV !== "local") return false;
+  if (env.POSTVERA_DEMO_MODE === "true") return true;
+  return !env.DATABASE_URL || !env.BETTER_AUTH_SECRET;
+}
+
 export function assertProductionEnv(env: ServerEnv): void {
+  if (env.APP_ENV !== "local" && env.POSTVERA_DEMO_MODE === "true") {
+    throw new Error("POSTVERA_DEMO_MODE must never be enabled outside local development");
+  }
   if (env.APP_ENV === "local") return;
   const missing = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
   if (missing.length > 0) {
@@ -123,5 +144,6 @@ export function integrationStatus(env: ServerEnv) {
     email: Boolean(env.EMAIL_FROM && env.RESEND_API_KEY),
     meta: Boolean(env.META_APP_ID && env.META_APP_SECRET && env.META_REDIRECT_URI),
     tiktok: Boolean(env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET && env.TIKTOK_REDIRECT_URI),
+    demoMode: isDemoMode(env),
   };
 }

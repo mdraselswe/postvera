@@ -1,5 +1,5 @@
-import { ClientsFoundation } from "@/features/agency-home";
+import { ClientsDashboard } from "@/features/postvera";
 
 export default function Page() {
-  return <ClientsFoundation />;
+  return <ClientsDashboard />;
 }

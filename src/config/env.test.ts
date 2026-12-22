@@ -12,6 +12,7 @@ describe("Postvera environment schema", () => {
       email: false,
       meta: false,
       tiktok: false,
+      demoMode: true,
     });
     expect(() => assertProductionEnv(env)).not.toThrow();
   });
@@ -20,5 +21,12 @@ describe("Postvera environment schema", () => {
     const env = serverSchema.parse({ APP_ENV: "production" });
     expect(() => assertProductionEnv(env)).toThrow(/DATABASE_URL/);
     expect(() => assertProductionEnv(env)).toThrow(/TOKEN_ENCRYPTION_KEY/);
+  });
+});
+
+describe("demo mode safety", () => {
+  it("rejects demo mode in production", () => {
+    const env = serverSchema.parse({ APP_ENV: "production", POSTVERA_DEMO_MODE: "true" });
+    expect(() => assertProductionEnv(env)).toThrow(/DEMO_MODE/);
   });
 });

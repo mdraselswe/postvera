@@ -37,8 +37,14 @@ export default defineConfig([
   },
   {
     // The only places allowed to read process.env.
-    files: ["src/config/env.ts", "scripts/**", "playwright.config.ts"],
+    files: ["src/config/env.ts", "scripts/**", "playwright.config.ts", "drizzle.config.ts", "worker/**"],
     rules: { "no-restricted-properties": "off" },
+  },
+  {
+    // API route handlers are server entry points and may import a feature's
+    // server module directly; client code still uses the feature index.
+    files: ["src/app/api/**"],
+    rules: { "no-restricted-imports": "off" },
   },
   {
     files: ["scripts/**"],
