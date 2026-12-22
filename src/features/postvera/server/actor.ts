@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { isDemoMode, serverEnv } from "@/config/env";
+import { assertProductionEnv, isDemoMode, serverEnv } from "@/config/env";
 import { PostveraError } from "@/domain/postvera/permissions";
 import type { ActorContext, OrganizationType, PostveraRole } from "@/domain/postvera/types";
 import { getAuth } from "@/infrastructure/auth/auth";
@@ -8,6 +8,7 @@ import { demoActor } from "./service";
 
 export async function resolveActor(request: Request): Promise<ActorContext> {
   const env = serverEnv();
+  assertProductionEnv(env);
   if (isDemoMode(env)) {
     return demoActor(request.headers.get("x-postvera-demo-actor"));
   }
@@ -61,6 +62,7 @@ export async function resolveActor(request: Request): Promise<ActorContext> {
     organizationType,
     role,
     workspaceIds: scoped.map((item) => item.workspaceId),
+    workspaceRoles: Object.fromEntries(scoped.map((item) => [item.workspaceId, item.role as PostveraRole])),
     demo: false,
   };
 }

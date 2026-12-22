@@ -13,7 +13,14 @@ function handler(request: Request) {
     );
   }
   const authHandler = toNextJsHandler(getAuth());
-  return request.method === "GET" ? authHandler.GET(request) : authHandler.POST(request);
+  // trailingSlash:true redirects /api/auth/* to a trailing-slash URL, which
+  // Better Auth's router does not match. Normalize before handing over.
+  const url = new URL(request.url);
+  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+    url.pathname = url.pathname.replace(/\/+$/, "");
+  }
+  const normalized = new Request(url, request);
+  return request.method === "GET" ? authHandler.GET(normalized) : authHandler.POST(normalized);
 }
 
 export const GET = handler;

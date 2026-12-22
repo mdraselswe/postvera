@@ -34,8 +34,18 @@ export function scheduleContent(
   );
   if (variants.length === 0) throw new PostveraError("invalid_content", "No variants to schedule");
 
-  const period = currentPackagePeriod(state, content.workspaceId, new Date(input.scheduledAtUtc));
-  if (period && !hasQuotaEntry(state, content.id, "reserve")) {
+  if (["published", "partially_published", "archived"].includes(content.status)) {
+    throw new PostveraError("invalid_state", "Published content cannot be scheduled again", 409);
+  }
+  const scheduledAt = new Date(input.scheduledAtUtc);
+  if (!input.publishNow && isMissed(input.scheduledAtUtc)) {
+    throw new PostveraError("invalid_schedule", "Scheduled time is in the past", 400);
+  }
+  const period = currentPackagePeriod(state, content.workspaceId, scheduledAt);
+  if (!period) {
+    throw new PostveraError("quota_exceeded", "No active package period for this workspace", 403);
+  }
+  if (!hasQuotaEntry(state, content.id, "reserve")) {
     const summary = quotaSummary(period, state.quotaLedger);
     if (summary.remaining <= 0 && !input.overrideQuota) {
       throw new PostveraError("quota_exceeded", "Package quota exceeded", 403);
@@ -66,6 +76,31 @@ export function scheduleContent(
       createdAt: nowIso(),
     });
     content.packagePeriodId = period.id;
+  }
+  const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
+  if (limits && limits.maxMonthlyContents > 0) {
+    const monthStart = new Date(scheduledAt);
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const monthEnd = new Date(monthStart);
+    monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
+    const workspaceIds = new Set(
+      state.workspaces.filter((item) => item.organizationId === actor.organizationId).map((item) => item.id),
+    );
+    const monthly = new Set(
+      state.quotaLedger
+        .filter(
+          (entry) =>
+            entry.type === "reserve" &&
+            workspaceIds.has(entry.workspaceId) &&
+            new Date(entry.createdAt) >= monthStart &&
+            new Date(entry.createdAt) < monthEnd,
+        )
+        .map((entry) => entry.contentId),
+    ).size;
+    if (monthly > limits.maxMonthlyContents && !input.overrideQuota) {
+      throw new PostveraError("plan_limit", "Monthly content plan limit reached", 403);
+    }
   }
 
   const waiting = content.approvalMode === "approval" && content.approvedVersion !== content.version;
@@ -101,8 +136,18 @@ export function scheduleContent(
     }
     if (existing) {
       existing.scheduledAtUtc = input.scheduledAtUtc;
+      existing.socialConnectionId = variant.socialConnectionId;
+      existing.idempotencyKey = `${variant.id}:${input.scheduledAtUtc}`;
       existing.status = waiting ? "waiting_approval" : workspace.paused ? "paused" : "scheduled";
       existing.updatedAt = nowIso();
+      state.outbox.unshift({
+        id: id("outbox"),
+        workspaceId: content.workspaceId,
+        type: "publication.scheduled",
+        payload: { publicationId: existing.id, scheduledAtUtc: input.scheduledAtUtc },
+        status: "pending",
+        createdAt: nowIso(),
+      });
       return existing;
     }
     const publication = {
@@ -170,11 +215,28 @@ export function reschedulePublication(
   const publication = state.publications.find((item) => item.id === publicationId);
   if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
   requirePermission(actor, "content.schedule", publication.workspaceId);
-  if (["published", "publishing", "sent_to_inbox"].includes(publication.status)) {
+  if (["published", "publishing", "processing", "sent_to_inbox", "cancelled"].includes(publication.status)) {
     throw new PostveraError("invalid_state", "Published content cannot be rescheduled", 409);
   }
+  const workspace = getWorkspace(state, actor, publication.workspaceId);
+  const content = state.contents.find((item) => item.id === publication.contentId);
   publication.scheduledAtUtc = scheduledAtUtc;
-  publication.status = isMissed(scheduledAtUtc) ? "held" : "scheduled";
+  publication.status =
+    content?.approvalMode === "approval" && content.approvedVersion !== content.version
+      ? "waiting_approval"
+      : workspace.paused
+        ? "paused"
+        : isMissed(scheduledAtUtc)
+          ? "held"
+          : "scheduled";
+  state.outbox.unshift({
+    id: id("outbox"),
+    workspaceId: publication.workspaceId,
+    type: "publication.scheduled",
+    payload: { publicationId: publication.id, scheduledAtUtc },
+    status: "pending",
+    createdAt: nowIso(),
+  });
   publication.idempotencyKey = `${publication.variantId}:${scheduledAtUtc}`;
   publication.updatedAt = nowIso();
   const variant = state.variants.find((item) => item.id === publication.variantId);
@@ -204,6 +266,12 @@ export function bulkSchedule(
       `Only ${dates.length} slots available in ${input.days} days`,
       400,
     );
+  }
+  for (const contentId of input.contentIds) {
+    const content = state.contents.find((item) => item.id === contentId);
+    if (!content || content.workspaceId !== input.workspaceId) {
+      throw new PostveraError("not_found", "Content not found in this workspace", 404);
+    }
   }
   return input.contentIds.map((contentId, index) => {
     const date = dates[index];
@@ -235,7 +303,9 @@ export function addComment(
     content.status = "changes_requested";
     content.approvedVersion = null;
     for (const publication of state.publications.filter((item) => item.contentId === content.id)) {
-      if (publication.status === "scheduled") publication.status = "waiting_approval";
+      if (["scheduled", "queued", "held", "paused"].includes(publication.status)) {
+        publication.status = "waiting_approval";
+      }
     }
   }
   audit(state, actor, `content.${input.kind}`, "content", content.id, content.workspaceId);
@@ -250,6 +320,9 @@ export function decideApproval(
   const content = state.contents.find((item) => item.id === input.contentId);
   if (!content) throw new PostveraError("not_found", "Content not found", 404);
   requirePermission(actor, "content.approve", content.workspaceId);
+  if (content.approvalMode !== "approval" || content.status !== "waiting_approval") {
+    throw new PostveraError("invalid_state", "Content is not waiting for approval", 409);
+  }
   const comment = {
     id: id("comment"),
     workspaceId: content.workspaceId,
@@ -272,6 +345,11 @@ export function decideApproval(
   } else {
     content.status = "changes_requested";
     content.approvedVersion = null;
+    for (const publication of state.publications.filter((item) => item.contentId === content.id)) {
+      if (["scheduled", "queued", "held", "paused"].includes(publication.status)) {
+        publication.status = "waiting_approval";
+      }
+    }
   }
   audit(state, actor, `content.${input.decision}`, "content", content.id, content.workspaceId);
   return content;
@@ -289,7 +367,16 @@ export function pauseWorkspace(
   for (const publication of state.publications.filter((item) => item.workspaceId === workspaceId)) {
     if (paused && publication.status === "scheduled") publication.status = "paused";
     if (!paused && publication.status === "paused") {
-      publication.status = isMissed(publication.scheduledAtUtc) ? "held" : "scheduled";
+      const connection = state.connections.find((item) => item.id === publication.socialConnectionId);
+      const content = state.contents.find((item) => item.id === publication.contentId);
+      publication.status =
+        content?.approvalMode === "approval" && content.approvedVersion !== content.version
+          ? "waiting_approval"
+          : connection?.status === "disconnected" || connection?.status === "revoked"
+            ? "held"
+            : isMissed(publication.scheduledAtUtc)
+              ? "held"
+              : "scheduled";
     }
   }
   audit(

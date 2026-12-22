@@ -30,10 +30,20 @@ export function createMediaRecord(
 ) {
   requirePermission(actor, "media.upload", input.workspaceId);
   getWorkspace(state, actor, input.workspaceId);
+  if (input.source === "agency_final") requirePermission(actor, "media.manage", input.workspaceId);
+  if (input.linkedFromId) {
+    const linked = state.media.find((item) => item.id === input.linkedFromId);
+    if (!linked || linked.workspaceId !== input.workspaceId) {
+      throw new PostveraError("not_found", "Linked media not found in this workspace", 404);
+    }
+  }
   validateMedia(input);
   const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
+  const workspaceIds = new Set(
+    state.workspaces.filter((item) => item.organizationId === actor.organizationId).map((item) => item.id),
+  );
   const used = state.media
-    .filter((item) => item.status !== "archived")
+    .filter((item) => workspaceIds.has(item.workspaceId) && item.status !== "archived")
     .reduce((total, item) => total + item.sizeBytes, 0);
   if (limits && used + input.sizeBytes > limits.maxStorageBytes) {
     throw new PostveraError("plan_limit", "Storage plan limit reached", 403);
@@ -117,6 +127,10 @@ export function createContent(
   const workspace = getWorkspace(state, actor, input.workspaceId);
   if (input.variants.length === 0)
     throw new PostveraError("invalid_content", "At least one platform variant is required");
+  if (new Set(input.variants.map((variant) => variant.platform)).size !== input.variants.length) {
+    throw new PostveraError("invalid_content", "Only one variant per platform is allowed");
+  }
+  for (const variant of input.variants) assertVariantScope(state, input.workspaceId, variant);
   const period = currentPackagePeriod(state, input.workspaceId);
   const content = {
     id: id("content"),
@@ -134,7 +148,6 @@ export function createContent(
   };
   state.contents.unshift(content);
   for (const variantInput of input.variants) {
-    assertMediaScope(state, input.workspaceId, variantInput.mediaIds ?? []);
     state.variants.push({
       id: id("variant"),
       contentId: content.id,
@@ -153,6 +166,17 @@ export function createContent(
   }
   audit(state, actor, "content.created", "content", content.id, input.workspaceId);
   return content;
+}
+
+function assertVariantScope(state: PostveraState, workspaceId: string, variant: VariantInput) {
+  assertMediaScope(state, workspaceId, variant.mediaIds ?? []);
+  if (variant.coverMediaId) assertMediaScope(state, workspaceId, [variant.coverMediaId]);
+  if (variant.socialConnectionId) {
+    const connection = state.connections.find((item) => item.id === variant.socialConnectionId);
+    if (!connection || connection.workspaceId !== workspaceId || connection.platform !== variant.platform) {
+      throw new PostveraError("not_found", "Social connection not found for this platform", 404);
+    }
+  }
 }
 
 function assertMediaScope(state: PostveraState, workspaceId: string, mediaIds: string[]) {
@@ -176,15 +200,24 @@ export function updateVariant(
   const variant = state.variants.find((item) => item.id === variantId);
   if (!variant) throw new PostveraError("not_found", "Variant not found", 404);
   requirePermission(actor, "content.edit", variant.workspaceId);
-  if (patch.mediaIds) assertMediaScope(state, variant.workspaceId, patch.mediaIds);
-  Object.assign(variant, patch);
   const content = state.contents.find((item) => item.id === variant.contentId);
-  if (content) {
-    content.version += 1;
-    content.updatedAt = nowIso();
-    if (content.approvalMode === "approval" && content.approvedVersion !== null) {
+  if (!content) throw new PostveraError("not_found", "Content not found", 404);
+  if (["published", "partially_published", "archived"].includes(content.status)) {
+    throw new PostveraError("invalid_state", "Published content cannot be edited", 409);
+  }
+  assertVariantScope(state, variant.workspaceId, { ...variant, ...patch });
+  Object.assign(variant, patch);
+  content.version += 1;
+  content.updatedAt = nowIso();
+  if (content.approvalMode === "approval") {
+    content.approvedVersion = null;
+    if (["scheduled", "waiting_approval", "held", "paused"].includes(content.status)) {
       content.status = "waiting_approval";
-      content.approvedVersion = null;
+      for (const publication of state.publications.filter((item) => item.contentId === content.id)) {
+        if (["scheduled", "queued", "held", "paused"].includes(publication.status)) {
+          publication.status = "waiting_approval";
+        }
+      }
     }
   }
   audit(state, actor, "content.variant_updated", "content", variant.contentId, variant.workspaceId);
@@ -224,6 +257,18 @@ export function copyVariantToAllPlatforms(
         mediaIds: [...source.mediaIds],
         options: { ...source.options },
       });
+    }
+  }
+  content.version += 1;
+  content.updatedAt = nowIso();
+  if (content.approvalMode === "approval") {
+    content.approvedVersion = null;
+    content.status = "waiting_approval";
+    for (const publication of state.publications.filter(
+      (item) =>
+        item.contentId === contentId && ["scheduled", "queued", "held", "paused"].includes(item.status),
+    )) {
+      publication.status = "waiting_approval";
     }
   }
   audit(state, actor, "content.copied_to_platforms", "content", contentId, content.workspaceId);

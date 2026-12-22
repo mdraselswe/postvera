@@ -74,6 +74,15 @@ export async function processPublication(
     return publication;
   }
   if (publication.status === "waiting_approval") return publication;
+  const content = state.contents.find((item) => item.id === publication.contentId);
+  if (content?.approvalMode === "approval" && content.approvedVersion !== content.version) {
+    publication.status = "waiting_approval";
+    refreshContentStatus(state, publication.contentId);
+    return publication;
+  }
+  if (new Date(publication.scheduledAtUtc).getTime() > now.getTime() + 60_000) {
+    return publication;
+  }
   if (isMissed(publication.scheduledAtUtc, now) && publication.attemptCount === 0) {
     publication.status = "held";
     publication.lastErrorCode = "missed_schedule";
@@ -91,8 +100,40 @@ export async function processPublication(
   }
 
   const connection = state.connections.find((item) => item.id === publication.socialConnectionId);
+  if (
+    !connectorFor &&
+    (!connection ||
+      connection.workspaceId !== publication.workspaceId ||
+      connection.platform !== publication.platform ||
+      ["disconnected", "revoked", "needs_reconnect", "error"].includes(connection.status) ||
+      (connection.mode === "fake" && !actor.demo))
+  ) {
+    publication.status = "failed";
+    publication.lastErrorCode = "social_not_connected";
+    publication.lastErrorMessage = "Connect a healthy social account before publishing";
+    publication.updatedAt = nowIso();
+    notify(
+      state,
+      publication.workspaceId,
+      null,
+      "social_disconnected",
+      "Social account not connected",
+      publication.lastErrorMessage,
+    );
+    refreshContentStatus(state, publication.contentId);
+    return publication;
+  }
   const credential =
     connection && connection.mode !== "fake" ? await loadCredential(actor, connection.id) : null;
+  if (!connectorFor && connection && connection.mode !== "fake" && !credential) {
+    publication.status = "failed";
+    publication.lastErrorCode = "social_credential_missing";
+    publication.lastErrorMessage = "Social account credential is missing; reconnect the account";
+    publication.updatedAt = nowIso();
+    connection.status = "needs_reconnect";
+    refreshContentStatus(state, publication.contentId);
+    return publication;
+  }
   const connector =
     connectorFor?.(publication) ??
     (connection?.mode === "meta"
@@ -216,9 +257,15 @@ export async function processPublication(
 }
 
 export async function processDuePublications(state: PostveraState, actor: ActorContext, now = new Date()) {
-  const due = state.publications.filter(
-    (item) => item.status === "scheduled" && new Date(item.scheduledAtUtc) <= now,
-  );
+  const due = state.publications.filter((item) => {
+    if (item.status !== "scheduled" || new Date(item.scheduledAtUtc) > now) return false;
+    try {
+      requirePermission(actor, "publishing.retry", item.workspaceId);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const results = [];
   for (const publication of due) {
     results.push(await processPublication(state, actor, publication.id, undefined, now));
@@ -233,11 +280,6 @@ export async function retryPublication(state: PostveraState, actor: ActorContext
   if (!["failed", "held", "paused"].includes(publication.status)) {
     throw new PostveraError("invalid_state", "Only failed/held/paused publications can retry", 409);
   }
-  publication.status = "scheduled";
-  publication.scheduledAtUtc = nowIso();
-  publication.nextRetryAtUtc = null;
-  // Retry uses a new idempotency key only after a known failure/held state;
-  // uncertain outcomes must reconcile first (handled by attempt status).
   const lastAttempt = state.attempts.find((item) => item.publicationId === publication.id);
   if (lastAttempt?.status === "uncertain") {
     throw new PostveraError(
@@ -246,6 +288,9 @@ export async function retryPublication(state: PostveraState, actor: ActorContext
       409,
     );
   }
+  publication.status = "scheduled";
+  publication.scheduledAtUtc = nowIso();
+  publication.nextRetryAtUtc = null;
   audit(state, actor, "publication.retry_requested", "publication", publication.id, publication.workspaceId);
   return processPublication(state, actor, publication.id);
 }
@@ -254,6 +299,9 @@ export function cancelPublication(state: PostveraState, actor: ActorContext, pub
   const publication = state.publications.find((item) => item.id === publicationId);
   if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
   requirePermission(actor, "content.schedule", publication.workspaceId);
+  if (["published", "publishing", "processing", "sent_to_inbox", "cancelled"].includes(publication.status)) {
+    throw new PostveraError("invalid_state", "Published content cannot be cancelled", 409);
+  }
   publication.status = "cancelled";
   const siblings = state.publications.filter((item) => item.contentId === publication.contentId);
   const content = state.contents.find((item) => item.id === publication.contentId);

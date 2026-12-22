@@ -33,16 +33,36 @@ function s3() {
 
 function localSecret() {
   const env = serverEnv();
-  return env.TOKEN_ENCRYPTION_KEY ?? env.BETTER_AUTH_SECRET ?? "postvera-local-demo-only";
+  const secret = env.TOKEN_ENCRYPTION_KEY ?? env.BETTER_AUTH_SECRET;
+  if (secret) return secret;
+  if (env.APP_ENV === "local") return "postvera-local-demo-only";
+  throw new PostveraError("storage_unconfigured", "Local media signing secret is not configured", 503);
 }
 
-export function signLocalUpload(storageKey: string, expiresAt: number): string {
-  return createHmac("sha256", localSecret()).update(`${storageKey}.${expiresAt}`).digest("hex");
+export type LocalObjectPurpose = "upload" | "download";
+
+export function signLocalUpload(
+  storageKey: string,
+  expiresAt: number,
+  purpose: LocalObjectPurpose = "upload",
+  sizeBytes?: number,
+  mimeType?: string,
+): string {
+  return createHmac("sha256", localSecret())
+    .update(`${purpose}.${storageKey}.${expiresAt}.${sizeBytes ?? ""}.${mimeType ?? ""}`)
+    .digest("hex");
 }
 
-export function verifyLocalUpload(storageKey: string, expiresAt: number, signature: string) {
-  if (Date.now() > expiresAt) return false;
-  const expected = Buffer.from(signLocalUpload(storageKey, expiresAt));
+export function verifyLocalUpload(
+  storageKey: string,
+  expiresAt: number,
+  signature: string,
+  purpose: LocalObjectPurpose = "upload",
+  sizeBytes?: number,
+  mimeType?: string,
+) {
+  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return false;
+  const expected = Buffer.from(signLocalUpload(storageKey, expiresAt, purpose, sizeBytes, mimeType));
   const actual = Buffer.from(signature);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
@@ -76,10 +96,12 @@ export async function presignUpload(input: {
   if (!isDemoMode(env) && env.APP_ENV !== "local") {
     throw new PostveraError("storage_unconfigured", "R2 media storage is not configured", 503);
   }
-  const signature = signLocalUpload(input.storageKey, expiresAt);
+  const signature = signLocalUpload(input.storageKey, expiresAt, "upload", input.sizeBytes, input.mimeType);
   const params = new URLSearchParams({
     key: input.storageKey,
     expires: String(expiresAt),
+    size: String(input.sizeBytes),
+    type: input.mimeType,
     signature,
   });
   return {
@@ -102,7 +124,8 @@ export async function presignDownload(storageKey: string): Promise<string> {
   const params = new URLSearchParams({
     key: storageKey,
     expires: String(expiresAt),
-    signature: signLocalUpload(storageKey, expiresAt),
+    purpose: "download",
+    signature: signLocalUpload(storageKey, expiresAt, "download"),
   });
   return `/api/postvera/uploads/local?${params.toString()}`;
 }
@@ -119,8 +142,13 @@ export async function verifyStoredObject(storageKey: string) {
 }
 
 export function localPath(storageKey: string): string {
-  const safe = storageKey.replace(/[^a-zA-Z0-9/_.-]/g, "_");
-  return path.join(process.cwd(), ".postvera-uploads", safe);
+  const root = path.resolve(process.cwd(), ".postvera-uploads");
+  const safe = storageKey.replace(/\\/g, "/").replace(/^\/+/, "");
+  const resolved = path.resolve(root, safe);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+    throw new PostveraError("invalid_media", "Invalid storage key", 400);
+  }
+  return resolved;
 }
 
 export async function writeLocalObject(storageKey: string, body: ArrayBuffer) {

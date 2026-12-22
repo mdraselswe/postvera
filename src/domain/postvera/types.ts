@@ -47,6 +47,8 @@ export interface ActorContext {
   role: PostveraRole;
   /** Empty means organization-wide access for owners/admins only. */
   workspaceIds: readonly string[];
+  /** Per-workspace role overrides; prevents a role in one client leaking to another. */
+  workspaceRoles?: Readonly<Record<string, PostveraRole>>;
   demo: boolean;
 }
 

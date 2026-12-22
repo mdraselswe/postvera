@@ -248,10 +248,10 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       const media = state.media.find((item) => item.id === action.mediaId);
       if (!media) throw new PostveraError("not_found", "Media not found", 404);
       const { verifyStoredObject, readLocalObject } = await import("@/infrastructure/storage/storage");
-      const verified = await verifyStoredObject(media.storageKey).catch(() => ({
-        sizeBytes: media.sizeBytes,
-        mimeType: media.mimeType,
-      }));
+      const verified = await verifyStoredObject(media.storageKey);
+      if (verified.mimeType && verified.mimeType !== media.mimeType) {
+        throw new PostveraError("invalid_media", "Uploaded media type does not match declared type", 400);
+      }
       let width: number | null = null;
       let height: number | null = null;
       if (media.mimeType.startsWith("image/")) {
@@ -324,8 +324,8 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       result = await retryPublication(state, actor, action.publicationId);
       break;
     case "plan.update": {
-      if (!["platform_admin", "agency_owner", "business_owner"].includes(actor.role)) {
-        throw new PostveraError("forbidden", "Plan changes require owner/admin", 403);
+      if (actor.role !== "platform_admin") {
+        throw new PostveraError("forbidden", "Plan changes require platform admin", 403);
       }
       const limits = state.planLimits.find((item) => item.organizationId === actor.organizationId);
       if (!limits) throw new PostveraError("not_found", "Plan limits not found", 404);
@@ -346,6 +346,8 @@ export async function runAction(actor: ActorContext, raw: unknown) {
     case "social.health": {
       const connection = state.connections.find((item) => item.id === action.connectionId);
       if (!connection) throw new PostveraError("not_found", "Connection not found", 404);
+      const { requirePermission } = await import("@/domain/postvera/permissions");
+      requirePermission(actor, "social.connect", connection.workspaceId);
       const credential = await loadCredential(actor, connection.id);
       connection.lastHealthCheckAt = new Date().toISOString();
       connection.status = connection.mode === "fake" || credential ? "connected" : "needs_reconnect";
@@ -399,9 +401,17 @@ async function onboardOrganization(
   const { audit, createWorkspace, id: makeId, nowIso } = await import("./service");
   if (!actor.demo) {
     const db = getDb();
-    const [membership] = await db.select().from(schema.member).where(eq(schema.member.userId, actor.userId));
-    if (!membership || membership.organizationId !== action.organizationId) {
-      throw new PostveraError("forbidden", "Organization membership required", 403);
+    const memberships = await db.select().from(schema.member).where(eq(schema.member.userId, actor.userId));
+    const membership = memberships.find((item) => item.organizationId === action.organizationId);
+    if (!membership || membership.role !== "owner") {
+      throw new PostveraError("forbidden", "Organization owner membership required", 403);
+    }
+    const [existingProfile] = await db
+      .select()
+      .from(schema.postveraOrganizations)
+      .where(eq(schema.postveraOrganizations.id, action.organizationId));
+    if (existingProfile) {
+      throw new PostveraError("already_onboarded", "Organization is already onboarded", 409);
     }
   }
   const onboardedActor: ActorContext = {

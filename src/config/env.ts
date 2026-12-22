@@ -120,9 +120,9 @@ export const serverEnv = (): ServerEnv =>
  * they never include values.
  */
 export function isDemoMode(env: ServerEnv): boolean {
-  if (env.APP_ENV !== "local") return false;
-  if (env.POSTVERA_DEMO_MODE === "true") return true;
-  return !env.DATABASE_URL || !env.BETTER_AUTH_SECRET;
+  // Fail closed: demo requires the explicit flag in local. Missing secrets on
+  // a public deploy must never silently become unauthenticated demo access.
+  return env.APP_ENV === "local" && env.POSTVERA_DEMO_MODE === "true";
 }
 
 export function assertProductionEnv(env: ServerEnv): void {
@@ -130,9 +130,22 @@ export function assertProductionEnv(env: ServerEnv): void {
     throw new Error("POSTVERA_DEMO_MODE must never be enabled outside local development");
   }
   if (env.APP_ENV === "local") return;
-  const missing = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
+  const missing: string[] = PRODUCTION_REQUIRED_ENV.filter((key) => !env[key]);
+  const groups: (keyof ServerEnv)[][] = [
+    ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"],
+    ["EMAIL_FROM", "RESEND_API_KEY"],
+    ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"],
+    ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],
+  ];
+  for (const group of groups) {
+    if (group.some((key) => env[key])) {
+      missing.push(...group.filter((key) => !env[key]));
+    }
+  }
   if (missing.length > 0) {
-    throw new Error(`Missing required ${env.APP_ENV} environment variables: ${missing.join(", ")}`);
+    throw new Error(
+      `Missing required ${env.APP_ENV} environment variables: ${[...new Set(missing)].join(", ")}`,
+    );
   }
 }
 

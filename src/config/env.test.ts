@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assertProductionEnv, integrationStatus, serverSchema } from "./env";
 
 describe("Postvera environment schema", () => {
-  it("allows Phase 0 local boot with no integration secrets", () => {
+  it("demo mode is explicit-only and fails closed without the flag", () => {
     const env = serverSchema.parse({});
     expect(env.APP_ENV).toBe("local");
     expect(integrationStatus(env)).toEqual({
@@ -12,9 +12,11 @@ describe("Postvera environment schema", () => {
       email: false,
       meta: false,
       tiktok: false,
-      demoMode: true,
+      demoMode: false,
     });
     expect(() => assertProductionEnv(env)).not.toThrow();
+    const demo = serverSchema.parse({ POSTVERA_DEMO_MODE: "true" });
+    expect(integrationStatus(demo).demoMode).toBe(true);
   });
 
   it("names missing production variables without exposing values", () => {

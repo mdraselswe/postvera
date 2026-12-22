@@ -21,7 +21,9 @@ export async function GET(request: NextRequest) {
     const expiresAt = exchanged.expiresInSeconds
       ? new Date(Date.now() + exchanged.expiresInSeconds * 1000).toISOString()
       : null;
+    const credentials: { id: string; token: string }[] = [];
     for (const page of exchanged.pages) {
+      if (!page.accessToken) continue;
       const facebook = upsertConnection(state, actor, {
         workspaceId,
         platform: "facebook",
@@ -31,7 +33,7 @@ export async function GET(request: NextRequest) {
         tokenExpiresAt: expiresAt,
         mode: "meta",
       });
-      await storeCredential(actor, facebook.id, workspaceId, page.accessToken);
+      credentials.push({ id: facebook.id, token: page.accessToken });
       if (page.instagramId) {
         const instagram = upsertConnection(state, actor, {
           workspaceId,
@@ -43,14 +45,19 @@ export async function GET(request: NextRequest) {
           tokenExpiresAt: expiresAt,
           mode: "meta",
         });
-        await storeCredential(actor, instagram.id, workspaceId, page.accessToken);
+        credentials.push({ id: instagram.id, token: page.accessToken });
       }
     }
+    // Connection rows must exist before credentials (FK), so persist first.
     await persistState(actor, state);
+    for (const credential of credentials) {
+      await storeCredential(actor, credential.id, workspaceId, credential.token);
+    }
     settings.searchParams.set("connected", "meta");
     return NextResponse.redirect(settings);
   } catch (error) {
-    settings.searchParams.set("error", error instanceof Error ? error.message : "Meta connection failed");
+    console.error("Meta OAuth callback failed", error instanceof Error ? error.message : "unknown");
+    settings.searchParams.set("error", "meta_connection_failed");
     return NextResponse.redirect(settings);
   }
 }

@@ -31,12 +31,14 @@ export async function GET(request: NextRequest) {
         : null,
       mode: serverEnv().TIKTOK_DIRECT_POST_ENABLED ? "tiktok_direct" : "tiktok_inbox",
     });
-    await storeCredential(actor, connection.id, workspaceId, exchanged.accessToken, exchanged.refreshToken);
+    // Connection row must exist before the credential (FK), so persist first.
     await persistState(actor, state);
+    await storeCredential(actor, connection.id, workspaceId, exchanged.accessToken, exchanged.refreshToken);
     settings.searchParams.set("connected", "tiktok");
     return NextResponse.redirect(settings);
   } catch (error) {
-    settings.searchParams.set("error", error instanceof Error ? error.message : "TikTok connection failed");
+    console.error("TikTok OAuth callback failed", error instanceof Error ? error.message : "unknown");
+    settings.searchParams.set("error", "tiktok_connection_failed");
     return NextResponse.redirect(settings);
   }
 }

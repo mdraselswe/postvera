@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(JSON.stringify(payload, null, 2), {
       headers: {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="postvera-${workspaceId}-export.json"`,
+        "Content-Disposition": `attachment; filename="postvera-${workspace.slug}-export.json"`,
         "Cache-Control": "no-store",
       },
     });

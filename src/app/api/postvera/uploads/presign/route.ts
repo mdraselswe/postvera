@@ -4,6 +4,7 @@ import { resolveActor } from "@/features/postvera/server/actor";
 import { createMediaRecord } from "@/features/postvera/server/content-service";
 import { loadState, persistState, scopedState } from "@/features/postvera/server/service";
 import { presignUpload } from "@/infrastructure/storage/storage";
+import { assertMutationRequest } from "@/features/postvera/server/request-guard";
 
 const schema = z.object({
   workspaceId: z.string().min(1),
@@ -21,6 +22,7 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   try {
+    assertMutationRequest(request, "postvera-upload", 60);
     const actor = await resolveActor(request);
     const input = schema.parse(await request.json());
     const state = await loadState(actor);

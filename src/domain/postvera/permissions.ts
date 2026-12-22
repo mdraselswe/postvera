@@ -78,8 +78,13 @@ const ORG_WIDE_ROLES: ReadonlySet<PostveraRole> = new Set([
   "business_owner",
 ]);
 
-export function hasPermission(actor: ActorContext, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[actor.role].includes(permission);
+export function roleForWorkspace(actor: ActorContext, workspaceId?: string): PostveraRole {
+  if (!workspaceId || ORG_WIDE_ROLES.has(actor.role)) return actor.role;
+  return actor.workspaceRoles?.[workspaceId] ?? actor.role;
+}
+
+export function hasPermission(actor: ActorContext, permission: Permission, workspaceId?: string): boolean {
+  return ROLE_PERMISSIONS[roleForWorkspace(actor, workspaceId)].includes(permission);
 }
 
 export function canAccessWorkspace(actor: ActorContext, workspaceId: string): boolean {
@@ -98,7 +103,7 @@ export class PostveraError extends Error {
 }
 
 export function requirePermission(actor: ActorContext, permission: Permission, workspaceId?: string): void {
-  if (!hasPermission(actor, permission)) {
+  if (!hasPermission(actor, permission, workspaceId)) {
     throw new PostveraError("forbidden", `Missing permission: ${permission}`, 403);
   }
   if (workspaceId && !canAccessWorkspace(actor, workspaceId)) {

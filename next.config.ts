@@ -23,8 +23,12 @@ import { SECURITY_HEADERS } from "./src/config/security.ts";
  */
 const isStatic = site.render === "static";
 
-/** Not another locale's prefix: `/en`, `/en/…` stay as they are. */
-const notPrefixed = PREFIXED_LOCALES.length > 0 ? `(?!(?:${PREFIXED_LOCALES.join("|")})(?:/|$))` : "";
+/**
+ * Not another locale's prefix and not an API route: `/en`, `/en/…` and
+ * `/api/…` stay as they are. Excluding `api` matters: the afterFiles
+ * rewrite otherwise hijacks catch-all route handlers (/api/auth/[...all]).
+ */
+const notPrefixed = `(?!(?:${[...PREFIXED_LOCALES, "api"].join("|")})(?:/|$))`;
 
 const localeRouting: Pick<NextConfig, "redirects" | "rewrites"> = {
   async redirects() {
@@ -55,6 +59,10 @@ export default function config(phase: string): NextConfig {
     reactCompiler: true,
     typedRoutes: true,
     trailingSlash: true,
+    // API catch-all routes (Better Auth) must not be redirected to a
+    // trailing-slash URL they cannot match; src/proxy.ts adds the slash
+    // for page routes only.
+    skipTrailingSlashRedirect: true,
     poweredByHeader: false,
     // app/global-not-found.tsx: the 404 for URLs outside app/[locale] (out/404.html in static mode).
     experimental: { globalNotFound: true },
