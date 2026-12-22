@@ -8,6 +8,13 @@
       "when": 1797925194988,
       "tag": "0000_phase1_auth_tenancy",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797925557659,
+      "tag": "0001_phase2_media_content",
+      "breakpoints": true
     }
   ]
 }

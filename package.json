@@ -2,7 +2,7 @@
   "name": "postvera",
   "version": "0.1.0",
   "private": true,
-  "description": "Postvera \u2014 every client, every platform, one calm calendar.",
+  "description": "Postvera — every client, every platform, one calm calendar.",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
   "engines": {
@@ -31,6 +31,8 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
+    "@aws-sdk/s3-request-presigner": "3.1194.0",
     "@base-ui/react": "1.10.0",
     "better-auth": "1.7.31",
     "class-variance-authority": "0.7.1",

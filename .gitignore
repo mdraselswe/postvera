@@ -56,3 +56,5 @@ next-env.d.ts
 
 !.env.example
 auto-upgrade-report.md
+
+.postvera-uploads/

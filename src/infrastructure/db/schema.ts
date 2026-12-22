@@ -249,3 +249,146 @@ export const postveraAuditLogs = pgTable(
     index("audit_workspace_idx").on(table.workspaceId),
   ],
 );
+
+// --- Phase 2: media, content, packages ---
+export const postveraMediaAssets = pgTable(
+  "postvera_media_assets",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => postveraWorkspaces.id, { onDelete: "cascade" }),
+    uploaderId: text("uploader_id").notNull(),
+    source: text("source").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    storageKey: text("storage_key").notNull(),
+    checksum: text("checksum"),
+    width: integer("width"),
+    height: integer("height"),
+    durationSeconds: integer("duration_seconds"),
+    status: text("status").notNull().default("uploading"),
+    note: text("note").notNull().default(""),
+    linkedFromId: text("linked_from_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("media_workspace_status_idx").on(table.workspaceId, table.status),
+    uniqueIndex("media_storage_key_unique").on(table.storageKey),
+  ],
+);
+
+export const postveraMediaVariants = pgTable(
+  "postvera_media_variants",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    mediaId: text("media_id")
+      .notNull()
+      .references(() => postveraMediaAssets.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // thumbnail | crop | compressed | cover
+    storageKey: text("storage_key").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("media_variant_media_idx").on(table.mediaId)],
+);
+
+export const postveraPackagePeriods = pgTable(
+  "postvera_package_periods",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => postveraWorkspaces.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    quotaTotal: integer("quota_total").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("package_workspace_idx").on(table.workspaceId)],
+);
+
+export const postveraContents = pgTable(
+  "postvera_contents",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => postveraWorkspaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    internalNote: text("internal_note").notNull().default(""),
+    status: text("status").notNull().default("draft"),
+    approvalMode: text("approval_mode").notNull().default("direct"),
+    version: integer("version").notNull().default(1),
+    approvedVersion: integer("approved_version"),
+    packagePeriodId: text("package_period_id"),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("content_workspace_status_idx").on(table.workspaceId, table.status)],
+);
+
+export const postveraContentVariants = pgTable(
+  "postvera_content_variants",
+  {
+    id: text("id").primaryKey(),
+    contentId: text("content_id")
+      .notNull()
+      .references(() => postveraContents.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").notNull(),
+    platform: text("platform").notNull(),
+    socialConnectionId: text("social_connection_id"),
+    caption: text("caption").notNull().default(""),
+    hashtags: jsonb("hashtags").$type<string[]>().notNull().default([]),
+    firstComment: text("first_comment").notNull().default(""),
+    coverMediaId: text("cover_media_id"),
+    scheduledAtUtc: ts("scheduled_at_utc"),
+    timezone: text("timezone").notNull().default("Asia/Dhaka"),
+    options: jsonb("options").$type<Record<string, string | boolean>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("variant_content_platform_unique").on(table.contentId, table.platform),
+    index("variant_workspace_idx").on(table.workspaceId),
+  ],
+);
+
+export const postveraContentVariantMedia = pgTable(
+  "postvera_content_variant_media",
+  {
+    variantId: text("variant_id")
+      .notNull()
+      .references(() => postveraContentVariants.id, { onDelete: "cascade" }),
+    mediaId: text("media_id")
+      .notNull()
+      .references(() => postveraMediaAssets.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [uniqueIndex("variant_media_unique").on(table.variantId, table.mediaId)],
+);
+
+export const postveraQuotaLedger = pgTable(
+  "postvera_quota_ledger",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    packagePeriodId: text("package_period_id").notNull(),
+    contentId: text("content_id").notNull(),
+    type: text("type").notNull(), // reserve | consume | release | override
+    amount: integer("amount").notNull().default(1),
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("quota_period_idx").on(table.packagePeriodId),
+    index("quota_content_idx").on(table.contentId),
+  ],
+);

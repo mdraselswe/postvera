@@ -244,6 +244,93 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       hashtags: row.hashtags,
     }));
   }
+  if (workspaceIds.length > 0) {
+    const media = await db
+      .select()
+      .from(schema.postveraMediaAssets)
+      .where(inArray(schema.postveraMediaAssets.workspaceId, workspaceIds));
+    state.media = media.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      uploaderId: row.uploaderId,
+      source: row.source as PostveraState["media"][number]["source"],
+      fileName: row.fileName,
+      mimeType: row.mimeType,
+      sizeBytes: row.sizeBytes,
+      storageKey: row.storageKey,
+      checksum: row.checksum,
+      width: row.width,
+      height: row.height,
+      durationSeconds: row.durationSeconds,
+      status: row.status as PostveraState["media"][number]["status"],
+      note: row.note,
+      linkedFromId: row.linkedFromId,
+      createdAt: iso(row.createdAt),
+    }));
+    const periods = await db
+      .select()
+      .from(schema.postveraPackagePeriods)
+      .where(inArray(schema.postveraPackagePeriods.workspaceId, workspaceIds));
+    state.packagePeriods = periods.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      label: row.label,
+      startsAt: iso(row.startsAt),
+      endsAt: iso(row.endsAt),
+      quotaTotal: row.quotaTotal,
+    }));
+    const contents = await db
+      .select()
+      .from(schema.postveraContents)
+      .where(inArray(schema.postveraContents.workspaceId, workspaceIds));
+    state.contents = contents.map((row) => ({
+      ...row,
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })) as PostveraState["contents"];
+    const variants = await db
+      .select()
+      .from(schema.postveraContentVariants)
+      .where(inArray(schema.postveraContentVariants.workspaceId, workspaceIds));
+    const variantMedia = variants.length
+      ? await db
+          .select()
+          .from(schema.postveraContentVariantMedia)
+          .where(
+            inArray(
+              schema.postveraContentVariantMedia.variantId,
+              variants.map((variant) => variant.id),
+            ),
+          )
+      : [];
+    state.variants = variants.map((row) => ({
+      id: row.id,
+      contentId: row.contentId,
+      workspaceId: row.workspaceId,
+      platform: row.platform as PostveraState["variants"][number]["platform"],
+      socialConnectionId: row.socialConnectionId,
+      caption: row.caption,
+      hashtags: row.hashtags,
+      firstComment: row.firstComment,
+      mediaIds: variantMedia
+        .filter((item) => item.variantId === row.id)
+        .sort((a, b) => a.position - b.position)
+        .map((item) => item.mediaId),
+      coverMediaId: row.coverMediaId,
+      scheduledAtUtc: row.scheduledAtUtc ? iso(row.scheduledAtUtc) : null,
+      timezone: row.timezone,
+      options: row.options,
+    }));
+    const ledger = await db
+      .select()
+      .from(schema.postveraQuotaLedger)
+      .where(inArray(schema.postveraQuotaLedger.workspaceId, workspaceIds));
+    state.quotaLedger = ledger.map((row) => ({
+      ...row,
+      type: row.type as PostveraState["quotaLedger"][number]["type"],
+      createdAt: iso(row.createdAt),
+    }));
+  }
   const [limits] = await db
     .select()
     .from(schema.postveraPlanLimits)
@@ -347,6 +434,62 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
           target: schema.postveraPlanLimits.organizationId,
           set: { ...limits, updatedAt: new Date() },
         });
+    }
+    for (const media of scoped.media) {
+      const values = { ...media, createdAt: new Date(media.createdAt), updatedAt: new Date() };
+      await tx
+        .insert(schema.postveraMediaAssets)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraMediaAssets.id, set: values });
+    }
+    for (const period of scoped.packagePeriods) {
+      const values = {
+        ...period,
+        startsAt: new Date(period.startsAt),
+        endsAt: new Date(period.endsAt),
+      };
+      await tx
+        .insert(schema.postveraPackagePeriods)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraPackagePeriods.id, set: values });
+    }
+    for (const content of scoped.contents) {
+      const values = {
+        ...content,
+        createdAt: new Date(content.createdAt),
+        updatedAt: new Date(content.updatedAt),
+      };
+      await tx
+        .insert(schema.postveraContents)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraContents.id, set: values });
+    }
+    for (const variant of scoped.variants) {
+      const { mediaIds, ...rest } = variant;
+      const values = {
+        ...rest,
+        scheduledAtUtc: variant.scheduledAtUtc ? new Date(variant.scheduledAtUtc) : null,
+        updatedAt: new Date(),
+      };
+      await tx
+        .insert(schema.postveraContentVariants)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.postveraContentVariants.id, set: values });
+      await tx
+        .delete(schema.postveraContentVariantMedia)
+        .where(eq(schema.postveraContentVariantMedia.variantId, variant.id));
+      for (const [position, mediaId] of mediaIds.entries()) {
+        await tx
+          .insert(schema.postveraContentVariantMedia)
+          .values({ variantId: variant.id, mediaId, position })
+          .onConflictDoNothing();
+      }
+    }
+    for (const entry of scoped.quotaLedger) {
+      await tx
+        .insert(schema.postveraQuotaLedger)
+        .values({ ...entry, createdAt: new Date(entry.createdAt) })
+        .onConflictDoNothing();
     }
     for (const log of scoped.auditLogs.slice(0, 200)) {
       await tx

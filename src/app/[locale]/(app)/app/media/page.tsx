@@ -1,5 +1,5 @@
-import { MediaFoundation } from "@/features/agency-home";
+import { MediaDashboard } from "@/features/postvera";
 
 export default function Page() {
-  return <MediaFoundation />;
+  return <MediaDashboard />;
 }

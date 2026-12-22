@@ -1,5 +1,5 @@
-import { ComposerFoundation } from "@/features/agency-home";
+import { ContentDashboard } from "@/features/postvera";
 
-export default function ContentPage() {
-  return <ComposerFoundation />;
+export default function Page() {
+  return <ContentDashboard />;
 }

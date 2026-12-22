@@ -2,6 +2,15 @@ import { z } from "zod";
 import { PostveraError } from "@/domain/postvera/permissions";
 import type { ActorContext, PostveraState } from "@/domain/postvera/types";
 import {
+  archiveMedia,
+  cloneContent,
+  completeMedia,
+  copyVariantToAllPlatforms,
+  createContent,
+  createPackagePeriod,
+  updateVariant,
+} from "./content-service";
+import {
   createWorkspace,
   inviteMember,
   loadState,
@@ -69,6 +78,57 @@ export const actionSchema = z.discriminatedUnion("type", [
     donts: z.string().max(1000).optional(),
     hashtags: z.array(z.string().max(80)).max(30).optional(),
   }),
+  z.object({ type: z.literal("media.complete"), mediaId: z.string().min(1) }),
+  z.object({ type: z.literal("media.archive"), mediaId: z.string().min(1) }),
+  z.object({
+    type: z.literal("content.create"),
+    workspaceId: z.string().min(1),
+    title: z.string().trim().min(1).max(200),
+    internalNote: z.string().max(2000).optional(),
+    approvalMode: approvalMode.optional(),
+    variants: z
+      .array(
+        z.object({
+          platform: z.enum(["facebook", "instagram", "tiktok"]),
+          caption: z.string().max(10000).optional(),
+          hashtags: z.array(z.string().max(80)).max(50).optional(),
+          firstComment: z.string().max(2000).optional(),
+          mediaIds: z.array(z.string()).max(20).optional(),
+          coverMediaId: z.string().nullable().optional(),
+          socialConnectionId: z.string().nullable().optional(),
+          options: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  z.object({
+    type: z.literal("content.clone"),
+    contentId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("variant.update"),
+    variantId: z.string().min(1),
+    caption: z.string().max(10000).optional(),
+    hashtags: z.array(z.string().max(80)).max(50).optional(),
+    firstComment: z.string().max(2000).optional(),
+    mediaIds: z.array(z.string()).max(20).optional(),
+    coverMediaId: z.string().nullable().optional(),
+    socialConnectionId: z.string().nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("variant.copy_all"),
+    contentId: z.string().min(1),
+    sourcePlatform: z.enum(["facebook", "instagram", "tiktok"]),
+  }),
+  z.object({
+    type: z.literal("package.create"),
+    workspaceId: z.string().min(1),
+    label: z.string().min(1).max(80),
+    startsAt: z.iso.datetime(),
+    endsAt: z.iso.datetime(),
+    quotaTotal: z.number().int().min(0).max(10000),
+  }),
 ]);
 
 export type PostveraAction = z.infer<typeof actionSchema>;
@@ -99,6 +159,58 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       break;
     case "member.invite":
       result = inviteMember(state, actor, action);
+      break;
+    case "media.complete": {
+      const media = state.media.find((item) => item.id === action.mediaId);
+      if (!media) throw new PostveraError("not_found", "Media not found", 404);
+      const { verifyStoredObject, readLocalObject } = await import("@/infrastructure/storage/storage");
+      const verified = await verifyStoredObject(media.storageKey).catch(() => ({
+        sizeBytes: media.sizeBytes,
+        mimeType: media.mimeType,
+      }));
+      let width: number | null = null;
+      let height: number | null = null;
+      if (media.mimeType.startsWith("image/")) {
+        try {
+          const sharp = (await import("sharp")).default;
+          const metadata = await sharp(await readLocalObject(media.storageKey)).metadata();
+          width = metadata.width ?? null;
+          height = metadata.height ?? null;
+        } catch {
+          // R2 objects are processed by the worker hook; metadata is optional here.
+        }
+      }
+      result = completeMedia(state, actor, action.mediaId, {
+        sizeBytes: verified.sizeBytes,
+        width,
+        height,
+      });
+      break;
+    }
+    case "media.archive":
+      result = archiveMedia(state, actor, action.mediaId);
+      break;
+    case "content.create":
+      result = createContent(state, actor, action);
+      break;
+    case "content.clone":
+      result = cloneContent(state, actor, action.contentId);
+      break;
+    case "variant.update":
+      result = updateVariant(state, actor, action.variantId, {
+        caption: action.caption,
+        hashtags: action.hashtags,
+        firstComment: action.firstComment,
+        mediaIds: action.mediaIds,
+        coverMediaId: action.coverMediaId,
+        socialConnectionId: action.socialConnectionId,
+      });
+      break;
+    case "variant.copy_all":
+      result = copyVariantToAllPlatforms(state, actor, action.contentId, action.sourcePlatform);
+      break;
+    case "package.create":
+      result = createPackagePeriod(state, actor, action);
       break;
     case "brand_kit.update":
       result = updateBrandKit(state, actor, action.workspaceId, {
