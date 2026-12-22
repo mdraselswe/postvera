@@ -58,3 +58,6 @@ next-env.d.ts
 auto-upgrade-report.md
 
 .postvera-uploads/
+
+# Database dumps must never be committed (public repo)
+backups/

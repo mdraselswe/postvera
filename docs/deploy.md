@@ -1,5 +1,11 @@
 # Deploy
 
+> Postvera is locked to **server mode** (ADR 0007): it needs a Node host for
+> the web app plus a separate worker process, PostgreSQL and object storage.
+> Static hosting instructions below are starter heritage and do not apply.
+> No host has been chosen yet — see `docs/decisions/hosting-domain-billing.md`
+> and `docs/runbooks/local-and-deployment.md`.
+
 Pick the host once: `pnpm mode <static|server> [--lock] --host <vercel|cloudflare|other>`. It writes the host's config file; then connect the repo in the host's dashboard (you sign in yourself).
 
 | Host       | Static mode                                                                      | Server mode                                               |

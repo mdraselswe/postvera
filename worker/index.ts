@@ -119,7 +119,11 @@ async function main() {
     return { ok: true };
   });
   await queue.schedule(OUTBOX_QUEUE, "* * * * *", {}, { key: "outbox-dispatch" });
+  // Drain anything already due at startup instead of waiting for the timers.
+  await dispatchOutbox().catch((error: Error) => console.error("dispatchOutbox failed", error.message));
+  await enqueueDue().catch((error: Error) => console.error("enqueueDue failed", error.message));
   const timer = setInterval(() => {
+    dispatchOutbox().catch((error: Error) => console.error("dispatchOutbox failed", error.message));
     enqueueDue().catch((error: Error) => console.error("enqueueDue failed", error.message));
   }, 30_000);
   console.info("Postvera worker started");

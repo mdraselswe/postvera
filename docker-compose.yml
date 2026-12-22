@@ -1,3 +1,5 @@
+# Local development database only. Production hosting is undecided
+# (docs/decisions/hosting-domain-billing.md).
 services:
   postgres:
     image: postgres:17-alpine
@@ -6,7 +8,7 @@ services:
       POSTGRES_USER: postvera
       POSTGRES_PASSWORD: postvera-local-only
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # local dev only; never expose this password publicly
     volumes:
       - postvera-postgres:/var/lib/postgresql/data
     healthcheck:

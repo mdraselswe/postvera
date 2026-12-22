@@ -1,5 +1,12 @@
 # Security baseline
 
+> Postvera specifics: Better Auth sessions, per-workspace role checks on every
+> server action, AES-256-GCM encrypted social tokens, single-use OAuth state,
+> same-origin + rate-limit guard on mutations, signed purpose-bound local
+> uploads, token-free exports, demo mode rejected outside local, audit log.
+> Known gaps: no CSP yet, in-process rate limiter (single instance), Meta
+> data-deletion callback acknowledges only (see legal launch checklist).
+
 What the starter does, and what each project adds.
 
 ## Built in

@@ -2,26 +2,26 @@
 
 Everything project-specific lives in a few files. A new project changes these, not components.
 
-| What                                                                                                 | File                                               | Checked by                   |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------- |
-| Name, description, URL                                                                               | `src/config/site.ts`                               | zod (`siteSchema`)           |
-| Languages, time zone, currency (`i18n`)                                                              | `src/config/site.ts`; set with `pnpm locales`      | zod; unit test               |
-| Private paths (never cached, disallowed in robots)                                                   | `src/config/site.ts` → `privatePaths`              | zod; e2e                     |
-| Render-mode lock, host                                                                               | `src/config/site.ts`; set with `pnpm mode`         | zod                          |
-| Security headers                                                                                     | `src/config/security.ts`                           | e2e (server mode)            |
-| Render mode (`static` / `server`)                                                                    | `src/config/site.ts` → `render`                    | zod; switch with `pnpm mode` |
-| Brand colours, background, default theme                                                             | `src/config/site.ts` → `theme`                     | zod; e2e axe contrast check  |
-| Look: radius, control shape, border, elevation, density, motion, texture, grey tint                  | `src/config/design.ts` (docs/design-system.md)     | zod                          |
-| Contact, social links, SEO title/keywords                                                            | `src/config/site.ts`                               | zod                          |
-| Feature switches (PWA, install card, offline banner, theme toggle, toaster and its default position) | `src/config/features.ts`                           | zod                          |
-| Fonts (Latin + Noto Sans Bengali)                                                                    | `src/config/fonts.ts`                              | TypeScript                   |
-| Routes (internal links) and sitemap pages                                                            | `src/config/routes.ts`                             | `typedRoutes`                |
-| Header/footer links                                                                                  | `src/config/navigation.ts`                         | TypeScript (i18n keys)       |
-| UI text, labels, errors (per language)                                                               | `src/i18n/messages/<locale>.ts` + `index.ts`       | typed keys; unit test        |
-| Page content (hero, lists, data), per language                                                       | `src/content/*.ts` (`Record<locale, …>`)           | TypeScript                   |
-| Environment variables                                                                                | `src/config/env.ts` + `.env.example`               | zod                          |
-| Design tokens beyond the brand (status colours, spacing, shadows)                                    | `src/app/globals.css` (`:root`, `.dark`, `@theme`) | `/dev` preview               |
-| Held-back package majors                                                                             | `version-holds.json` (+ `.github/dependabot.yml`)  | `pnpm freshness`             |
+| What                                                                                                 | File                                               | Checked by                  |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------- |
+| Name, description, URL                                                                               | `src/config/site.ts`                               | zod (`siteSchema`)          |
+| Languages, time zone, currency (`i18n`)                                                              | `src/config/site.ts`; set with `pnpm locales`      | zod; unit test              |
+| Private paths (never cached, disallowed in robots)                                                   | `src/config/site.ts` → `privatePaths`              | zod; e2e                    |
+| Render-mode lock, host                                                                               | `src/config/site.ts`; set with `pnpm mode`         | zod                         |
+| Security headers                                                                                     | `src/config/security.ts`                           | e2e (server mode)           |
+| Render mode (locked `server` for Postvera)                                                           | `src/config/site.ts` → `render`                    | zod; ADR 0007               |
+| Brand colours, background, default theme                                                             | `src/config/site.ts` → `theme`                     | zod; e2e axe contrast check |
+| Look: radius, control shape, border, elevation, density, motion, texture, grey tint                  | `src/config/design.ts` (docs/design-system.md)     | zod                         |
+| Contact, social links, SEO title/keywords                                                            | `src/config/site.ts`                               | zod                         |
+| Feature switches (PWA, install card, offline banner, theme toggle, toaster and its default position) | `src/config/features.ts`                           | zod                         |
+| Fonts (Latin + Noto Sans Bengali)                                                                    | `src/config/fonts.ts`                              | TypeScript                  |
+| Routes (internal links) and sitemap pages                                                            | `src/config/routes.ts`                             | `typedRoutes`               |
+| Header/footer links                                                                                  | `src/config/navigation.ts`                         | TypeScript (i18n keys)      |
+| UI text, labels, errors (per language)                                                               | `src/i18n/messages/<locale>.ts` + `index.ts`       | typed keys; unit test       |
+| Page content (hero, lists, data), per language                                                       | `src/content/*.ts` (`Record<locale, …>`)           | TypeScript                  |
+| Environment variables                                                                                | `src/config/env.ts` + `.env.example`               | zod                         |
+| Design tokens beyond the brand (status colours, spacing, shadows)                                    | `src/app/globals.css` (`:root`, `.dark`, `@theme`) | `/dev` preview              |
+| Held-back package majors                                                                             | `version-holds.json` (+ `.github/dependabot.yml`)  | `pnpm freshness`            |
 
 Generated from config on every `dev`/`build` (git-ignored, don't edit): `public/robots.txt`, `public/sitemap.xml` (every page in every language, hreflang), `public/manifest.webmanifest`, `public/icons/*`, `public/sw.js`, `public/_headers`.
 

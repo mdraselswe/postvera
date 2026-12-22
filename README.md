@@ -18,19 +18,26 @@ default, with Client Approval and Notify-only modes when needed.
 - Phase 7: Pilot checklist, admin support view, export, telemetry allowlist, backup/restore runbooks.
 - Phase 8: Usage/plan limits, manual onboarding, billing adapter boundary, phase-2 backlog.
 
-External verification is still pending: real Postgres/Better Auth run, R2 bucket,
-Meta Advanced Access/business verification, TikTok Direct Post audit, hosting/domain,
-real client onboarding, and billing provider selection. Nothing here claims real
-Meta/TikTok publishing until those are completed with test accounts.
+Verified locally on 2026-12-22: migrations from an empty PostgreSQL 16
+database, Better Auth signup/organization/workspace flow, approval gate,
+workspace isolation, worker outbox/due processing, backup/restore drill, and
+full browser E2E (desktop + mobile) in demo mode. External verification is
+still pending: R2 bucket, Meta Advanced Access/business verification, TikTok
+Direct Post audit, hosting/domain, real client onboarding, and billing
+provider selection. Nothing here claims real Meta/TikTok publishing until
+those are completed with test accounts.
 
-Demo mode: with no database/auth env locally, the app uses clearly labelled sample
-data and fake connectors. Demo mode is rejected outside local. With
-`DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` set, real auth/DB mode
-is used; run `pnpm db:migrate`, `pnpm dev`, and separately `pnpm worker`.
+Demo mode (local only): `APP_ENV=local`, `POSTVERA_DEMO_MODE=true`, blank
+`DATABASE_URL`/`BETTER_AUTH_SECRET` — clearly labelled sample data and fake
+connectors; rejected outside local. Real DB mode: set `DATABASE_URL`,
+`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TOKEN_ENCRYPTION_KEY`, export them
+in your shell (worker/migrate do not read `.env.local`), then
+`pnpm db:migrate`, `pnpm dev`, and separately `pnpm worker`.
+See `docs/runbooks/environment.md`.
 
 ## Run locally
 
-Requirements: Node 24+ (`.nvmrc` pins the project Node line) and pnpm.
+Requirements: Node 26 LTS (`.nvmrc`; Node 24 also works) and pnpm.
 
 ```bash
 pnpm install
@@ -41,7 +48,7 @@ pnpm dev
 Open <http://localhost:3000>. Bangla is the default locale; English is under
 `/en`. The agency foundation is at `/app` (or `/en/app`).
 
-Phase 0 builds with integration variables left blank. Never commit real
+Demo mode builds with integration variables left blank. Never commit real
 secrets: this repository is public.
 
 ## Verify
@@ -50,17 +57,20 @@ secrets: this repository is public.
 pnpm check
 pnpm build
 pnpm test:e2e
+# against a running DB-mode server on localhost:
+pnpm test:integration
 curl http://localhost:3000/api/health
 ```
 
 ## Architecture
 
-Postvera is a modular monolith: one Next.js web app now, a separate
-background worker later, PostgreSQL for domain data and queue state, object
+Postvera is a modular monolith: one Next.js web app, a separate pg-boss
+background worker (`pnpm worker`), PostgreSQL for domain data and queue state, object
 storage for media, and separate Meta/TikTok connector adapters.
 
-- [Phase 0 architecture note](docs/architecture/phase-0-foundation.md)
-- [Local and deployment runbook](docs/runbooks/local-and-deployment.md)
+- [Documentation index](docs/README.md)
+- [Architecture notes, phases 0-8](docs/architecture/)
+- [Runbooks](docs/runbooks/) · [Provider submission packs](docs/providers/)
 - [Architecture decisions](docs/adr/)
 - [Design system](docs/design-system.md)
 - [Configuration map](docs/configuration.md)
