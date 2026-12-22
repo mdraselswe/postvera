@@ -7,3 +7,4 @@ minimumReleaseAge: 1440
 allowBuilds:
   sharp: false
   unrs-resolver: false
+  esbuild: true
