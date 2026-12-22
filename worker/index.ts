@@ -1,7 +1,7 @@
 import { and, eq, lte } from "drizzle-orm";
 import type { ActorContext } from "../src/domain/postvera/types";
 import { closeDb, getDb, schema } from "../src/infrastructure/db/client";
-import { getQueue, OUTBOX_QUEUE, PUBLISH_QUEUE } from "../src/infrastructure/queue/queue";
+import { closeQueue, getQueue, OUTBOX_QUEUE, PUBLISH_QUEUE } from "../src/infrastructure/queue/queue";
 import {
   claimPublications,
   persistPublishingOutcome,
@@ -138,11 +138,16 @@ async function processDueDirect() {
 }
 
 async function runOnce() {
-  await dispatchOutbox();
-  const processed = await processDueDirect();
-  await executeDueAccountDeletions();
-  console.info(`Postvera worker once complete: ${processed} due publication(s) checked`);
-  await closeDb();
+  try {
+    await dispatchOutbox();
+    const processed = await processDueDirect();
+    await executeDueAccountDeletions();
+    console.info(`Postvera worker once complete: ${processed} due publication(s) checked`);
+  } finally {
+    // pg-boss keeps timers/pool open; without stopping it --once never exits.
+    await closeQueue();
+    await closeDb();
+  }
 }
 
 async function main() {

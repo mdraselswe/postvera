@@ -42,3 +42,8 @@ export async function enqueuePublication(publicationId: string, scheduledAtUtc: 
     },
   );
 }
+
+export async function closeQueue(): Promise<void> {
+  await boss?.stop({ graceful: true, timeout: 30_000 });
+  boss = undefined;
+}
