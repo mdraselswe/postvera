@@ -1,0 +1,268 @@
+import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
+import { hasQuotaEntry } from "@/domain/postvera/quota";
+import { isMissed } from "@/domain/postvera/scheduling";
+import type {
+  ActorContext,
+  PostveraState,
+  PublicationAttemptRecord,
+  PublicationRecord,
+} from "@/domain/postvera/types";
+import { FakeConnector } from "@/infrastructure/connectors/fake";
+import type { SocialConnector } from "@/infrastructure/connectors/types";
+import { audit, id, notify, nowIso } from "./service";
+
+const MAX_ATTEMPTS = 5;
+
+function refreshContentStatus(state: PostveraState, contentId: string) {
+  const content = state.contents.find((item) => item.id === contentId);
+  if (!content) return;
+  const pubs = state.publications.filter((item) => item.contentId === contentId);
+  if (pubs.length === 0) return;
+  const published = pubs.filter((item) => item.status === "published").length;
+  const failed = pubs.filter((item) => item.status === "failed").length;
+  const active = pubs.filter((item) =>
+    ["scheduled", "queued", "publishing", "processing", "waiting_approval"].includes(item.status),
+  ).length;
+  if (published === pubs.length) content.status = "published";
+  else if (published > 0 && active === 0) content.status = "partially_published";
+  else if (failed === pubs.length) content.status = "failed";
+  else if (pubs.some((item) => item.status === "held")) content.status = "held";
+  else if (pubs.some((item) => item.status === "waiting_approval")) content.status = "waiting_approval";
+  else content.status = "scheduled";
+  content.updatedAt = nowIso();
+}
+
+function consumeQuota(state: PostveraState, actor: ActorContext, publication: PublicationRecord) {
+  const content = state.contents.find((item) => item.id === publication.contentId);
+  if (!content?.packagePeriodId) return;
+  if (hasQuotaEntry(state, content.id, "consume")) return;
+  state.quotaLedger.push({
+    id: id("quota"),
+    workspaceId: publication.workspaceId,
+    packagePeriodId: content.packagePeriodId,
+    contentId: content.id,
+    type: "consume",
+    amount: 1,
+    note: "First platform published",
+    createdBy: actor.userId,
+    createdAt: nowIso(),
+  });
+}
+
+export async function processPublication(
+  state: PostveraState,
+  actor: ActorContext,
+  publicationId: string,
+  connectorFor: (publication: PublicationRecord) => SocialConnector = (publication) =>
+    new FakeConnector(publication.platform),
+  now = new Date(),
+) {
+  const publication = state.publications.find((item) => item.id === publicationId);
+  if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
+  // Idempotency: terminal publications are never published twice.
+  if (["published", "sent_to_inbox", "cancelled"].includes(publication.status)) {
+    return publication;
+  }
+  if (publication.status === "publishing") {
+    throw new PostveraError("already_claimed", "Publication is already being processed", 409);
+  }
+  const workspace = state.workspaces.find((item) => item.id === publication.workspaceId);
+  if (workspace?.paused || publication.status === "paused") {
+    publication.status = "paused";
+    return publication;
+  }
+  if (publication.status === "waiting_approval") return publication;
+  if (isMissed(publication.scheduledAtUtc, now) && publication.attemptCount === 0) {
+    publication.status = "held";
+    publication.lastErrorCode = "missed_schedule";
+    publication.lastErrorMessage = "Scheduled time was missed; held instead of auto-publishing";
+    notify(
+      state,
+      publication.workspaceId,
+      null,
+      "publication_held",
+      "Post held",
+      "A scheduled post missed its time and was held.",
+    );
+    refreshContentStatus(state, publication.contentId);
+    return publication;
+  }
+
+  const variant = state.variants.find((item) => item.id === publication.variantId);
+  if (!variant) throw new PostveraError("not_found", "Variant not found", 404);
+  publication.status = "publishing";
+  publication.attemptCount += 1;
+  const attempt: PublicationAttemptRecord = {
+    id: id("attempt"),
+    publicationId: publication.id,
+    workspaceId: publication.workspaceId,
+    attemptNumber: publication.attemptCount,
+    status: "started",
+    providerRequestId: null as string | null,
+    errorCode: null as string | null,
+    errorMessage: null as string | null,
+    retryable: false,
+    startedAt: nowIso(),
+    finishedAt: null as string | null,
+  };
+  state.attempts.unshift(attempt);
+
+  const connector = connectorFor(publication);
+  const outcome = await connector.publish({
+    workspaceId: publication.workspaceId,
+    publicationId: publication.id,
+    idempotencyKey: publication.idempotencyKey,
+    platform: publication.platform,
+    socialConnectionId: publication.socialConnectionId,
+    caption: variant.caption,
+    hashtags: variant.hashtags,
+    firstComment: variant.firstComment,
+    media: variant.mediaIds.flatMap((mediaId) => {
+      const media = state.media.find((item) => item.id === mediaId);
+      return media
+        ? [
+            {
+              id: media.id,
+              mimeType: media.mimeType,
+              storageKey: media.storageKey,
+              fileName: media.fileName,
+            },
+          ]
+        : [];
+    }),
+    options: variant.options,
+  });
+
+  attempt.finishedAt = nowIso();
+  attempt.providerRequestId = "providerRequestId" in outcome ? outcome.providerRequestId : null;
+  publication.updatedAt = nowIso();
+
+  if (outcome.kind === "published") {
+    publication.status = "published";
+    publication.externalPostId = outcome.externalPostId;
+    publication.externalUrl = outcome.externalUrl;
+    publication.lastErrorCode = null;
+    publication.lastErrorMessage = null;
+    publication.nextRetryAtUtc = null;
+    attempt.status = "published";
+    consumeQuota(state, actor, publication);
+    notify(state, publication.workspaceId, null, "published", "Post published", publication.platform);
+  } else if (outcome.kind === "processing") {
+    publication.status = "processing";
+    publication.externalPostId = outcome.providerJobId;
+    attempt.status = "processing";
+    attempt.retryable = true;
+  } else if (outcome.kind === "sent_to_inbox") {
+    publication.status = "sent_to_inbox";
+    publication.externalPostId = outcome.providerJobId;
+    attempt.status = "sent_to_inbox";
+    notify(
+      state,
+      publication.workspaceId,
+      null,
+      "tiktok_inbox",
+      "Sent to TikTok inbox",
+      "This is not published yet; publish from the TikTok app.",
+    );
+  } else {
+    attempt.status = outcome.kind === "uncertain" ? "uncertain" : "failed";
+    attempt.errorCode = outcome.errorCode;
+    attempt.errorMessage = outcome.errorMessage;
+    publication.lastErrorCode = outcome.errorCode;
+    publication.lastErrorMessage = outcome.errorMessage;
+    const retryable = outcome.kind === "retryable_failure" || outcome.kind === "rate_limited";
+    attempt.retryable = retryable;
+    if (retryable && publication.attemptCount < MAX_ATTEMPTS) {
+      const delaySeconds =
+        outcome.kind === "rate_limited"
+          ? (outcome.retryAfterSeconds ?? 900)
+          : Math.min(3600, 60 * 2 ** (publication.attemptCount - 1));
+      publication.status = "scheduled";
+      publication.nextRetryAtUtc = new Date(now.getTime() + delaySeconds * 1000).toISOString();
+      publication.scheduledAtUtc = publication.nextRetryAtUtc;
+    } else {
+      publication.status = "failed";
+      publication.nextRetryAtUtc = null;
+      notify(state, publication.workspaceId, null, "publication_failed", "Post failed", outcome.errorMessage);
+      if (outcome.kind === "auth_failure") {
+        const connection = state.connections.find((item) => item.id === publication.socialConnectionId);
+        if (connection) connection.status = "needs_reconnect";
+      }
+    }
+  }
+  audit(
+    state,
+    actor,
+    `publication.${publication.status}`,
+    "publication",
+    publication.id,
+    publication.workspaceId,
+    { platform: publication.platform, attempt: publication.attemptCount },
+  );
+  refreshContentStatus(state, publication.contentId);
+  return publication;
+}
+
+export async function processDuePublications(state: PostveraState, actor: ActorContext, now = new Date()) {
+  const due = state.publications.filter(
+    (item) => item.status === "scheduled" && new Date(item.scheduledAtUtc) <= now,
+  );
+  const results = [];
+  for (const publication of due) {
+    results.push(await processPublication(state, actor, publication.id, undefined, now));
+  }
+  return results;
+}
+
+export async function retryPublication(state: PostveraState, actor: ActorContext, publicationId: string) {
+  const publication = state.publications.find((item) => item.id === publicationId);
+  if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
+  requirePermission(actor, "publishing.retry", publication.workspaceId);
+  if (!["failed", "held", "paused"].includes(publication.status)) {
+    throw new PostveraError("invalid_state", "Only failed/held/paused publications can retry", 409);
+  }
+  publication.status = "scheduled";
+  publication.scheduledAtUtc = nowIso();
+  publication.nextRetryAtUtc = null;
+  // Retry uses a new idempotency key only after a known failure/held state;
+  // uncertain outcomes must reconcile first (handled by attempt status).
+  const lastAttempt = state.attempts.find((item) => item.publicationId === publication.id);
+  if (lastAttempt?.status === "uncertain") {
+    throw new PostveraError(
+      "reconcile_required",
+      "Provider outcome is uncertain; reconcile before retry to avoid duplicates",
+      409,
+    );
+  }
+  audit(state, actor, "publication.retry_requested", "publication", publication.id, publication.workspaceId);
+  return processPublication(state, actor, publication.id);
+}
+
+export function cancelPublication(state: PostveraState, actor: ActorContext, publicationId: string) {
+  const publication = state.publications.find((item) => item.id === publicationId);
+  if (!publication) throw new PostveraError("not_found", "Publication not found", 404);
+  requirePermission(actor, "content.schedule", publication.workspaceId);
+  publication.status = "cancelled";
+  const siblings = state.publications.filter((item) => item.contentId === publication.contentId);
+  const content = state.contents.find((item) => item.id === publication.contentId);
+  if (
+    content?.packagePeriodId &&
+    siblings.every((item) => item.status === "cancelled") &&
+    hasQuotaEntry(state, content.id, "reserve") &&
+    !hasQuotaEntry(state, content.id, "release")
+  ) {
+    state.quotaLedger.push({
+      id: id("quota"),
+      workspaceId: publication.workspaceId,
+      packagePeriodId: content.packagePeriodId,
+      contentId: content.id,
+      type: "release",
+      amount: 1,
+      note: "All publications cancelled",
+      createdBy: actor.userId,
+      createdAt: nowIso(),
+    });
+  }
+  refreshContentStatus(state, publication.contentId);
+  return publication;
+}

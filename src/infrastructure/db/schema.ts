@@ -499,3 +499,27 @@ export const postveraOutboxEvents = pgTable(
   },
   (table) => [index("outbox_status_idx").on(table.status, table.createdAt)],
 );
+
+// --- Phase 4: publication attempts ---
+export const postveraPublicationAttempts = pgTable(
+  "postvera_publication_attempts",
+  {
+    id: text("id").primaryKey(),
+    publicationId: text("publication_id")
+      .notNull()
+      .references(() => postveraPublications.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").notNull(),
+    attemptNumber: integer("attempt_number").notNull(),
+    status: text("status").notNull(),
+    providerRequestId: text("provider_request_id"),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    retryable: boolean("retryable").notNull().default(false),
+    startedAt: ts("started_at").notNull(),
+    finishedAt: ts("finished_at"),
+  },
+  (table) => [
+    uniqueIndex("attempt_publication_number_unique").on(table.publicationId, table.attemptNumber),
+    index("attempt_workspace_idx").on(table.workspaceId),
+  ],
+);

@@ -47,7 +47,7 @@ export default defineConfig([
     rules: { "no-restricted-imports": "off" },
   },
   {
-    files: ["scripts/**"],
+    files: ["scripts/**", "worker/**"],
     rules: { "no-console": "off" },
   },
   globalIgnores([

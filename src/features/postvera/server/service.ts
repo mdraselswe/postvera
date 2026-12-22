@@ -384,6 +384,18 @@ export async function loadDbState(actor: ActorContext): Promise<PostveraState> {
       createdAt: iso(row.createdAt),
     }));
   }
+  if (workspaceIds.length > 0) {
+    const attempts = await db
+      .select()
+      .from(schema.postveraPublicationAttempts)
+      .where(inArray(schema.postveraPublicationAttempts.workspaceId, workspaceIds));
+    state.attempts = attempts.map((row) => ({
+      ...row,
+      status: row.status as PostveraState["attempts"][number]["status"],
+      startedAt: iso(row.startedAt),
+      finishedAt: row.finishedAt ? iso(row.finishedAt) : null,
+    }));
+  }
   const [limits] = await db
     .select()
     .from(schema.postveraPlanLimits)
@@ -614,6 +626,26 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
           createdBy: content.createdBy,
         })
         .onConflictDoNothing();
+    }
+    for (const attempt of scoped.attempts) {
+      await tx
+        .insert(schema.postveraPublicationAttempts)
+        .values({
+          ...attempt,
+          startedAt: new Date(attempt.startedAt),
+          finishedAt: attempt.finishedAt ? new Date(attempt.finishedAt) : null,
+        })
+        .onConflictDoUpdate({
+          target: schema.postveraPublicationAttempts.id,
+          set: {
+            status: attempt.status,
+            providerRequestId: attempt.providerRequestId,
+            errorCode: attempt.errorCode,
+            errorMessage: attempt.errorMessage,
+            retryable: attempt.retryable,
+            finishedAt: attempt.finishedAt ? new Date(attempt.finishedAt) : null,
+          },
+        });
     }
     for (const log of scoped.auditLogs.slice(0, 200)) {
       await tx

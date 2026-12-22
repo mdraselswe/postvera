@@ -1,5 +1,5 @@
-import { PublishingFoundation } from "@/features/agency-home";
+import { PublishingDashboard } from "@/features/postvera";
 
 export default function Page() {
-  return <PublishingFoundation />;
+  return <PublishingDashboard />;
 }

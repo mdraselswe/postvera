@@ -1,5 +1,5 @@
-import { AgencyHome } from "@/features/agency-home";
+import { AgencyHomeDashboard } from "@/features/postvera";
 
-export default function AppHomePage() {
-  return <AgencyHome />;
+export default function Page() {
+  return <AgencyHomeDashboard />;
 }

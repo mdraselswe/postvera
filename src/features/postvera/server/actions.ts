@@ -19,6 +19,7 @@ import {
   scheduleContent,
   upsertPostingSlot,
 } from "./schedule-service";
+import { cancelPublication, processDuePublications, retryPublication } from "./publishing-service";
 import {
   createWorkspace,
   inviteMember,
@@ -181,6 +182,15 @@ export const actionSchema = z.discriminatedUnion("type", [
     localTime: z.string().regex(/^\d{2}:\d{2}$/),
     label: z.string().max(80).optional(),
   }),
+  z.object({ type: z.literal("publishing.process_due") }),
+  z.object({
+    type: z.literal("publication.retry"),
+    publicationId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("publication.cancel"),
+    publicationId: z.string().min(1),
+  }),
 ]);
 
 export type PostveraAction = z.infer<typeof actionSchema>;
@@ -284,6 +294,15 @@ export async function runAction(actor: ActorContext, raw: unknown) {
       break;
     case "posting_slot.create":
       result = upsertPostingSlot(state, actor, action);
+      break;
+    case "publishing.process_due":
+      result = await processDuePublications(state, actor);
+      break;
+    case "publication.retry":
+      result = await retryPublication(state, actor, action.publicationId);
+      break;
+    case "publication.cancel":
+      result = cancelPublication(state, actor, action.publicationId);
       break;
     case "brand_kit.update":
       result = updateBrandKit(state, actor, action.workspaceId, {
