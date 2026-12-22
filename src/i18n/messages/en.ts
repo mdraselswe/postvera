@@ -345,7 +345,11 @@ export const en = {
   "app.settings.socialConnections": "Social connections",
   "app.auth.signInFailed": "Sign in failed",
   "app.auth.signUpFailed": "Sign up failed",
-  "app.auth.orgFailed": "Organization creation failed",
+  "app.auth.orgFailed": "Organization creation failed. Please try again.",
+  "app.auth.orgExists":
+    "An organization with this name already exists. Change the name slightly and try again.",
+  "app.auth.orgSession": "Your session has expired. Sign in again and retry.",
+  "app.auth.orgServer": "Server problem. Please try again in a moment.",
   "app.auth.onboardingFailed": "Onboarding failed",
   "terms.title": "Terms of Service",
   "terms.body1":

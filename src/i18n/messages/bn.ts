@@ -336,7 +336,10 @@ export const bn = {
   "app.settings.socialConnections": "সোশ্যাল সংযোগ",
   "app.auth.signInFailed": "সাইন ইন হয়নি",
   "app.auth.signUpFailed": "অ্যাকাউন্ট তৈরি হয়নি",
-  "app.auth.orgFailed": "সংগঠন তৈরি হয়নি",
+  "app.auth.orgFailed": "সংগঠন তৈরি হয়নি। আবার চেষ্টা করুন।",
+  "app.auth.orgExists": "এই নামের সংগঠন আগেই আছে। নামটি একটু বদলে আবার চেষ্টা করুন।",
+  "app.auth.orgSession": "সেশন শেষ হয়ে গেছে। আবার সাইন ইন করে চেষ্টা করুন।",
+  "app.auth.orgServer": "সার্ভারে সমস্যা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।",
   "app.auth.onboardingFailed": "শুরু করা যায়নি",
   "terms.title": "সেবার শর্তাবলি",
   "terms.body1":

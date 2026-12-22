@@ -11,6 +11,7 @@ import Link from "next/link";
 import { authClient } from "@/infrastructure/auth/client";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
+import { isSlugConflict, onboardingErrorKey, organizationSlug, suffixedSlug } from "../onboarding";
 
 export function SignInForm() {
   const t = useT();
@@ -125,21 +126,36 @@ export function OnboardingForm() {
           setBusy(true);
           const form = new FormData(event.currentTarget);
           const name = String(form.get("name"));
-          const slug = name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "");
+          const slug = organizationSlug(name);
           // Reuse an organization from a partial earlier attempt (org
           // created, onboard step failed) instead of dying on a slug
-          // conflict when the user retries onboarding.
+          // conflict when the user retries onboarding. A failed list
+          // must not block creation, so its error is only surfaced if
+          // creation also fails.
           const existing = await authClient.organization.list();
-          const reusable = existing.data?.[0];
-          const created = reusable
+          const reusable =
+            existing.data?.find((org) => org.slug === slug || org.name === name) ?? existing.data?.[0];
+          let created = reusable
             ? { data: reusable, error: null }
             : await authClient.organization.create({ name, slug });
+          if (isSlugConflict(created.error)) {
+            // The slug belongs to an organization this user is not a
+            // member of (e.g. an earlier attempt under another
+            // account). Re-check membership, then retry once with a
+            // unique slug so onboarding can still complete.
+            const relisted = await authClient.organization.list();
+            const own = relisted.data?.find((org) => org.slug === slug);
+            created = own
+              ? { data: own, error: null }
+              : await authClient.organization.create({
+                  name,
+                  slug: suffixedSlug(slug, Math.random().toString(36).slice(2, 8)),
+                });
+          }
           if (created.error || !created.data) {
             setBusy(false);
-            toast.error(created.error?.message ?? t("app.auth.orgFailed"));
+            const error = created.error ?? existing.error;
+            toast.error(t(onboardingErrorKey(error)));
             return;
           }
           const response = await fetch("/api/postvera/action", {
@@ -156,9 +172,20 @@ export function OnboardingForm() {
           });
           setBusy(false);
           if (!response.ok) {
-            const body = (await response.json()) as { error?: string };
-            toast.error(body.error ?? t("app.auth.onboardingFailed"));
-            return;
+            const body = (await response.json().catch(() => ({}))) as {
+              error?: string;
+              code?: string;
+            };
+            // Idempotent retry: a previous attempt already onboarded
+            // this organization, so continue into the app.
+            if (body.code !== "already_onboarded") {
+              toast.error(
+                body.code === "forbidden"
+                  ? t("app.auth.orgSession")
+                  : (body.error ?? t("app.auth.onboardingFailed")),
+              );
+              return;
+            }
           }
           router.push(localeHref(locale, "/app/clients"));
         }}
