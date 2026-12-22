@@ -12,6 +12,7 @@ import { hasPermission } from "@/domain/postvera/permissions";
 import { quotaSummary } from "@/domain/postvera/quota";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
+import { toastActionError } from "./postvera-state";
 
 export function MediaDashboard() {
   const t = useT();
@@ -51,7 +52,7 @@ export function MediaDashboard() {
               error?: string;
             };
             if (!presign.ok || !body.media || !body.upload) {
-              toast.error(body.error ?? "Upload failed");
+              toast.error(body.error ?? t("app.media.uploadFailed"));
               return;
             }
             const put = await fetch(body.upload.uploadUrl, {
@@ -60,19 +61,20 @@ export function MediaDashboard() {
               body: file,
             });
             if (!put.ok) {
-              toast.error("Storage upload failed");
+              toast.error(t("app.media.storageFailed"));
               return;
             }
             await act({ type: "media.complete", mediaId: body.media.id });
             toast.success(t("app.saved"));
           } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Upload failed");
+            if (error instanceof Error) toastActionError(error);
+            else toast.error(t("app.media.uploadFailed"));
           }
         };
         return (
           <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
             <Card className="h-fit p-5">
-              <h2 className="font-heading text-lg font-bold">Upload media</h2>
+              <h2 className="font-heading text-lg font-bold">{t("app.media.uploadTitle")}</h2>
               <form className="mt-4 grid gap-3" onSubmit={upload}>
                 <Label>
                   {t("app.workspaces")}
@@ -92,18 +94,18 @@ export function MediaDashboard() {
                   </select>
                 </Label>
                 <Label>
-                  Source
+                  {t("app.media.source")}
                   <select
                     name="source"
                     className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
                   >
-                    <option value="client_raw">Client raw</option>
-                    <option value="agency_final">Agency final</option>
-                    <option value="imported">Imported</option>
+                    <option value="client_raw">{t("app.media.source.clientRaw")}</option>
+                    <option value="agency_final">{t("app.media.source.agencyFinal")}</option>
+                    <option value="imported">{t("app.media.source.imported")}</option>
                   </select>
                 </Label>
                 <Label>
-                  File
+                  {t("app.media.file")}
                   <Input
                     name="file"
                     type="file"
@@ -112,18 +114,18 @@ export function MediaDashboard() {
                   />
                 </Label>
                 <Label>
-                  Note
+                  {t("app.media.note")}
                   <Input name="note" />
                 </Label>
                 <Button type="submit" disabled={!canUpload}>
-                  Upload
+                  {t("app.media.upload")}
                 </Button>
               </form>
             </Card>
             <div className="grid content-start gap-6">
               {[
-                ["Raw Media Inbox", raw],
-                ["Media library", library],
+                [t("app.media.rawInbox"), raw],
+                [t("app.media.library"), library],
               ].map(([heading, items]) => (
                 <section key={heading as string}>
                   <h2 className="font-heading text-lg font-bold">{heading as string}</h2>
@@ -140,7 +142,7 @@ export function MediaDashboard() {
                         </p>
                         <p className="mt-1 text-sm">{media.note}</p>
                         {media.linkedFromId ? (
-                          <p className="mt-1 text-xs text-muted-foreground">Final linked from raw media</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{t("app.media.linkedFromRaw")}</p>
                         ) : null}
                         {hasPermission(actor, "media.manage", media.workspaceId) ? (
                           <Button
@@ -148,12 +150,10 @@ export function MediaDashboard() {
                             variant="secondary"
                             className="mt-3"
                             onClick={() =>
-                              act({ type: "media.archive", mediaId: media.id }).catch((error: Error) =>
-                                toast.error(error.message),
-                              )
+                              act({ type: "media.archive", mediaId: media.id }).catch(toastActionError)
                             }
                           >
-                            Archive
+                            {t("app.media.archive")}
                           </Button>
                         ) : null}
                       </Card>
@@ -189,10 +189,14 @@ export function ContentDashboard() {
         return (
           <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
             <Card id="pv-composer" className="h-fit p-5">
-              <h2 className="font-heading text-lg font-bold">Master content</h2>
+              <h2 className="font-heading text-lg font-bold">{t("app.content.master")}</h2>
               {quota ? (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Package: {quota.used}/{quota.total} used · {quota.remaining} left
+                  {t("app.content.package", {
+                    used: quota.used,
+                    total: quota.total,
+                    remaining: quota.remaining,
+                  })}
                 </p>
               ) : null}
               <form
@@ -216,7 +220,7 @@ export function ContentDashboard() {
                     })),
                   })
                     .then(() => toast.success(t("app.saved")))
-                    .catch((error: Error) => toast.error(error.message));
+                    .catch(toastActionError);
                 }}
               >
                 <Label>
@@ -237,24 +241,24 @@ export function ContentDashboard() {
                   </select>
                 </Label>
                 <Label>
-                  Title
+                  {t("app.content.titleLabel")}
                   <Input name="title" required />
                 </Label>
                 <Label>
-                  Caption (copied to all platforms, editable per variant)
+                  {t("app.content.caption")}
                   <Textarea name="caption" required rows={4} />
                 </Label>
                 <Label>
-                  Hashtags
+                  {t("app.content.hashtags")}
                   <Input name="hashtags" placeholder="#offer #dhaka" />
                 </Label>
                 <Label>
-                  Ready media
+                  {t("app.content.readyMedia")}
                   <select
                     name="mediaId"
                     className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
                   >
-                    <option value="">No media</option>
+                    <option value="">{t("app.content.noMedia")}</option>
                     {readyMedia.map((media) => (
                       <option key={media.id} value={media.id}>
                         {media.fileName}
@@ -263,7 +267,7 @@ export function ContentDashboard() {
                   </select>
                 </Label>
                 <Label>
-                  Internal note
+                  {t("app.content.internalNote")}
                   <Input name="internalNote" />
                 </Label>
                 <Button type="submit" disabled={!canCreate}>
@@ -300,19 +304,22 @@ export function ContentDashboard() {
                               caption: String(form.get("caption")),
                             })
                               .then(() => toast.success(t("app.saved")))
-                              .catch((error: Error) => toast.error(error.message));
+                              .catch(toastActionError);
                           }}
                         >
-                          <p className="font-semibold capitalize">{variant.platform} preview</p>
+                          <p className="font-semibold capitalize">
+                            {t("app.content.preview", { platform: variant.platform })}
+                          </p>
                           <Textarea
                             name="caption"
                             defaultValue={variant.caption}
                             rows={4}
                             className="mt-2"
-                            aria-label={`${variant.platform} caption`}
+                            aria-label={t("app.content.captionLabel", { platform: variant.platform })}
                           />
                           <p className="mt-2 text-xs text-muted-foreground">
-                            {variant.hashtags.join(" ")} · {variant.mediaIds.length} media
+                            {variant.hashtags.join(" ")} ·{" "}
+                            {t("app.content.mediaCount", { count: variant.mediaIds.length })}
                           </p>
                           {hasPermission(actor, "content.edit", content.workspaceId) ? (
                             <Button type="submit" variant="secondary" className="mt-3 w-full">
@@ -328,12 +335,10 @@ export function ContentDashboard() {
                         type="button"
                         variant="secondary"
                         onClick={() =>
-                          act({ type: "content.clone", contentId: content.id }).catch((error: Error) =>
-                            toast.error(error.message),
-                          )
+                          act({ type: "content.clone", contentId: content.id }).catch(toastActionError)
                         }
                       >
-                        Clone
+                        {t("app.content.clone")}
                       </Button>
                     ) : null}
                     {hasPermission(actor, "content.edit", content.workspaceId) ? (
@@ -345,10 +350,10 @@ export function ContentDashboard() {
                             type: "variant.copy_all",
                             contentId: content.id,
                             sourcePlatform: "facebook",
-                          }).catch((error: Error) => toast.error(error.message))
+                          }).catch(toastActionError)
                         }
                       >
-                        Copy Facebook to all
+                        {t("app.content.copyFacebook")}
                       </Button>
                     ) : null}
                   </div>

@@ -19,11 +19,22 @@ export interface StateResponse {
   state: PostveraState | null;
   /** Aggregate revision this state was read at; sent back on actions. */
   revision: number | null;
+  /** Safe integration-config booleans (no secret values). */
+  integrations?: { meta: boolean; tiktok: boolean; email: boolean; mediaStorage: boolean };
 }
 
 /** Error thrown by act() on a 409 state_conflict (already toasted+refreshed). */
 export class StateConflictError extends Error {
   readonly code = "state_conflict";
+}
+
+/**
+ * Toast an act() failure once. A state conflict was already toasted (with a
+ * stable id) and refreshed inside act(), so callers must not toast it again.
+ */
+export function toastActionError(error: unknown): void {
+  if (error instanceof StateConflictError) return;
+  toast.error(error instanceof Error ? error.message : "Action failed");
 }
 
 export interface PostveraContextValue {

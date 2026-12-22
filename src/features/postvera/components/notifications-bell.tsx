@@ -10,7 +10,7 @@ import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { notificationRoute, sortedNotifications, unreadNotificationCount } from "../shell-logic";
-import { usePostvera } from "./postvera-state";
+import { toastActionError, usePostvera } from "./postvera-state";
 
 /**
  * Notification bell: unread badge, panel of the actor's scoped
@@ -60,7 +60,8 @@ export function NotificationsBell() {
         notificationId ? { type: "notification.read", notificationId } : { type: "notification.read_all" },
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("app.search.error"));
+      if (error instanceof Error) toastActionError(error);
+      else toast.error(t("app.search.error"));
     } finally {
       setBusy(false);
     }

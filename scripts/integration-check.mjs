@@ -132,6 +132,16 @@ const repeat = await owner.action({
 assert(repeat.status === 409, "repeat onboarding rejected", repeat);
 
 let state = (await owner.get("/api/postvera/state")).body;
+assert(
+  typeof state.integrations?.meta === "boolean" && typeof state.integrations?.tiktok === "boolean",
+  "state exposes safe integration-config booleans",
+  state.integrations,
+);
+assert(
+  !JSON.stringify(state.integrations).match(/secret|token|password/i),
+  "integration booleans leak no secret material",
+  state.integrations,
+);
 const workspaceA = state.state.workspaces[0];
 assert(workspaceA, "workspace A exists", state);
 const createdB = await owner.action({

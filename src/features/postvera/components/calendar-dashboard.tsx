@@ -11,6 +11,7 @@ import { hasPermission } from "@/domain/postvera/permissions";
 import { formatInTimezone } from "@/domain/postvera/scheduling";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
+import { toastActionError } from "./postvera-state";
 
 export function CalendarDashboard() {
   const t = useT();
@@ -42,7 +43,7 @@ export function CalendarDashboard() {
               <div className="grid gap-3 sm:grid-cols-3">
                 {[
                   [
-                    "Client",
+                    t("app.calendar.client"),
                     selection,
                     setSelection,
                     [
@@ -50,9 +51,14 @@ export function CalendarDashboard() {
                       ...fullState.workspaces.map((w) => w.id),
                     ],
                   ],
-                  ["Platform", platformFilter, setPlatformFilter, ["all", "facebook", "instagram", "tiktok"]],
                   [
-                    "Status",
+                    t("app.calendar.platform"),
+                    platformFilter,
+                    setPlatformFilter,
+                    ["all", "facebook", "instagram", "tiktok"],
+                  ],
+                  [
+                    t("app.calendar.status"),
                     statusFilter,
                     setStatusFilter,
                     [
@@ -77,7 +83,7 @@ export function CalendarDashboard() {
                       {(options as string[]).map((option) => (
                         <option key={option} value={option}>
                           {option === "all"
-                            ? "All"
+                            ? t("app.calendar.all")
                             : (fullState.workspaces.find((w) => w.id === option)?.name ??
                               option.replaceAll("_", " "))}
                         </option>
@@ -88,8 +94,8 @@ export function CalendarDashboard() {
               </div>
             </Card>
 
-            <section aria-label="Agenda">
-              <h2 className="font-heading text-lg font-bold">Agenda</h2>
+            <section aria-label={t("app.calendar.agenda")}>
+              <h2 className="font-heading text-lg font-bold">{t("app.calendar.agenda")}</h2>
               <div className="mt-3 grid gap-3">
                 {publications.map((publication) => {
                   const content = state.contents.find((item) => item.id === publication.contentId);
@@ -126,18 +132,18 @@ export function CalendarDashboard() {
                               scheduledAtUtc: new Date(local).toISOString(),
                             })
                               .then(() => toast.success(t("app.saved")))
-                              .catch((error: Error) => toast.error(error.message));
+                              .catch(toastActionError);
                           }}
                         >
                           <Input
                             name="when"
                             type="datetime-local"
                             required
-                            aria-label="Reschedule date and time"
+                            aria-label={t("app.calendar.rescheduleLabel")}
                             className="w-auto"
                           />
                           <Button type="submit" variant="secondary">
-                            Reschedule
+                            {t("app.calendar.reschedule")}
                           </Button>
                         </form>
                       ) : null}
@@ -145,9 +151,7 @@ export function CalendarDashboard() {
                   );
                 })}
                 {publications.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No publications match. Schedule a draft below.
-                  </p>
+                  <p className="text-sm text-muted-foreground">{t("app.calendar.noPublications")}</p>
                 ) : null}
               </div>
               <div
@@ -162,17 +166,16 @@ export function CalendarDashboard() {
                     type: "publication.reschedule",
                     publicationId,
                     scheduledAtUtc: tomorrow.toISOString(),
-                  }).catch((error: Error) => toast.error(error.message));
+                  }).catch(toastActionError);
                 }}
               >
-                Drag a publication here to move it to tomorrow 7 PM, or use the accessible reschedule form on
-                each card.
+                {t("app.calendar.dragHint")}
               </div>
             </section>
 
             <div className="grid gap-6 xl:grid-cols-2">
               <Card className="p-5">
-                <h2 className="font-heading text-lg font-bold">Schedule draft / bulk planner</h2>
+                <h2 className="font-heading text-lg font-bold">{t("app.calendar.planner")}</h2>
                 <form
                   className="mt-4 grid gap-3"
                   onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -185,11 +188,11 @@ export function CalendarDashboard() {
                       overrideQuota: form.get("overrideQuota") === "on",
                     })
                       .then(() => toast.success(t("app.saved")))
-                      .catch((error: Error) => toast.error(error.message));
+                      .catch(toastActionError);
                   }}
                 >
                   <Label>
-                    Draft
+                    {t("app.calendar.draft")}
                     <select
                       name="contentId"
                       className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
@@ -202,20 +205,21 @@ export function CalendarDashboard() {
                     </select>
                   </Label>
                   <Label>
-                    Date/time
+                    {t("app.calendar.dateTime")}
                     <Input name="when" type="datetime-local" required />
                   </Label>
                   <label className="flex items-center gap-2 text-sm font-semibold">
-                    <input type="checkbox" name="overrideQuota" /> Override quota (owner)
+                    <input type="checkbox" name="overrideQuota" /> {t("app.calendar.overrideQuota")}
                   </label>
                   <Button type="submit" disabled={drafts.length === 0}>
-                    Schedule
+                    {t("app.calendar.schedule")}
                   </Button>
                 </form>
                 <div className="mt-6 border-t pt-4">
                   <p className="text-sm text-muted-foreground">
-                    Bulk: schedule drafts for {bulkWorkspace ? bulkWorkspace.name : "a workspace"} into
-                    posting slots.
+                    {t("app.calendar.bulkHint", {
+                      workspace: bulkWorkspace ? bulkWorkspace.name : t("app.calendar.aWorkspace"),
+                    })}
                   </p>
                   <div className="mt-3 flex gap-2">
                     {[7, 30].map((days) => (
@@ -233,16 +237,16 @@ export function CalendarDashboard() {
                             days,
                           })
                             .then(() => toast.success(t("app.saved")))
-                            .catch((error: Error) => toast.error(error.message));
+                            .catch(toastActionError);
                         }}
                       >
-                        {days}-day bulk
+                        {t("app.calendar.bulkDays", { days })}
                       </Button>
                     ))}
                   </div>
                 </div>
                 <div className="mt-6 border-t pt-4">
-                  <h3 className="font-semibold">Pause all</h3>
+                  <h3 className="font-semibold">{t("app.calendar.pauseAll")}</h3>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {state.workspaces
                       .filter((workspace) => hasPermission(actor, "publishing.pause", workspace.id))
@@ -256,10 +260,11 @@ export function CalendarDashboard() {
                               type: "workspace.pause",
                               workspaceId: workspace.id,
                               paused: !workspace.paused,
-                            }).catch((error: Error) => toast.error(error.message))
+                            }).catch(toastActionError)
                           }
                         >
-                          {workspace.name}: {workspace.paused ? "Resume" : "Pause"}
+                          {workspace.name}:{" "}
+                          {workspace.paused ? t("app.calendar.resume") : t("app.calendar.pause")}
                         </Button>
                       ))}
                   </div>
@@ -267,10 +272,8 @@ export function CalendarDashboard() {
               </Card>
 
               <Card className="p-5">
-                <h2 className="font-heading text-lg font-bold">Approval inbox</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Only Client Approval mode appears here. Direct is the default and never waits.
-                </p>
+                <h2 className="font-heading text-lg font-bold">{t("app.calendar.approvalInbox")}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t("app.calendar.approvalHint")}</p>
                 <div className="mt-4 grid gap-3">
                   {waiting.map((content) => (
                     <div key={content.id} className="rounded-2xl border p-4">
@@ -284,10 +287,10 @@ export function CalendarDashboard() {
                                 type: "content.approval",
                                 contentId: content.id,
                                 decision: "approved",
-                              }).catch((error: Error) => toast.error(error.message))
+                              }).catch(toastActionError)
                             }
                           >
-                            Approve
+                            {t("app.calendar.approve")}
                           </Button>
                         ) : null}
                         {hasPermission(actor, "content.comment", content.workspaceId) ? (
@@ -298,22 +301,22 @@ export function CalendarDashboard() {
                               act({
                                 type: "content.comment",
                                 contentId: content.id,
-                                body: "Please revise and resubmit.",
+                                body: t("app.calendar.requestChangesBody"),
                                 kind: "changes_requested",
-                              }).catch((error: Error) => toast.error(error.message))
+                              }).catch(toastActionError)
                             }
                           >
-                            Request changes
+                            {t("app.calendar.requestChanges")}
                           </Button>
                         ) : null}
                       </div>
                     </div>
                   ))}
                   {waiting.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Nothing waiting for approval.</p>
+                    <p className="text-sm text-muted-foreground">{t("app.calendar.nothingWaiting")}</p>
                   ) : null}
                 </div>
-                <h3 className="mt-6 font-semibold">Comments</h3>
+                <h3 className="mt-6 font-semibold">{t("app.calendar.comments")}</h3>
                 <ul className="mt-2 grid gap-2 text-sm">
                   {state.comments.slice(0, 10).map((comment) => (
                     <li

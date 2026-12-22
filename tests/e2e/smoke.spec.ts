@@ -78,12 +78,8 @@ test.describe("smoke", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(text(DEFAULT_LOCALE)["about.title"]);
   });
 
-  test("language switcher keeps the page, the theme, and changes the language", async ({
-    page,
-    isMobile,
-  }) => {
+  test("language switcher keeps the page, the theme, and changes the language", async ({ page }) => {
     test.skip(!OTHER || site.i18n.locales.length !== 2, "needs exactly two languages");
-    test.skip(isMobile, "same component on desktop");
     const other = OTHER ?? "";
     const html = page.locator("html");
     const errors: string[] = [];
@@ -231,6 +227,30 @@ test.describe("smoke", () => {
     await page.goto("/en/app/settings/");
     await expect(page.getByRole("heading", { name: "Delete account" })).toBeVisible();
     await expect(page.getByText(/disabled in local demo mode/)).toBeVisible();
+  });
+
+  test("dashboard and terms body copy is localized in Bangla", async ({ page }) => {
+    const bn = text(DEFAULT_LOCALE);
+    await page.goto("/terms/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(bn["terms.title"]);
+    await expect(page.getByText(bn["terms.body1"])).toBeVisible();
+    await page.goto("/app/settings/");
+    await expect(page.getByRole("heading", { name: bn["app.settings.title"] })).toBeVisible();
+    await expect(page.getByRole("heading", { name: bn["app.settings.connectAccounts"] })).toBeVisible();
+    await page.goto("/app/calendar/");
+    await expect(page.getByRole("heading", { name: bn["app.calendar.agenda"] })).toBeVisible();
+    await expect(page.getByRole("heading", { name: bn["app.calendar.approvalInbox"] })).toBeVisible();
+  });
+
+  test("state exposes only safe integration-config booleans", async ({ request }) => {
+    const response = await request.get("/api/postvera/state", {
+      headers: { "x-postvera-demo-actor": "demo-agency-owner" },
+    });
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+    expect(typeof body.integrations.meta).toBe("boolean");
+    expect(typeof body.integrations.tiktok).toBe("boolean");
+    expect(JSON.stringify(body.integrations)).not.toMatch(/secret|token|password|key/i);
   });
 
   test("health endpoint returns safe status", async ({ request }) => {

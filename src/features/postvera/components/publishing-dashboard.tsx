@@ -8,6 +8,7 @@ import { hasPermission } from "@/domain/postvera/permissions";
 import { formatInTimezone } from "@/domain/postvera/scheduling";
 import { useT } from "@/i18n/client";
 import { DashboardFrame } from "./postvera-dashboard";
+import { toastActionError } from "./postvera-state";
 
 export function PublishingDashboard() {
   const t = useT();
@@ -22,14 +23,14 @@ export function PublishingDashboard() {
                 onClick={() =>
                   act({ type: "publishing.process_due" })
                     .then(() => toast.success(t("app.saved")))
-                    .catch((error: Error) => toast.error(error.message))
+                    .catch(toastActionError)
                 }
               >
-                Process due now (fake connector in demo)
+                {t("app.publishing.processDue")}
               </Button>
             ) : null}
           </div>
-          <section className="grid gap-3" aria-label="Publications">
+          <section className="grid gap-3" aria-label={t("app.publishing.publications")}>
             {state.publications.map((publication) => {
               const content = state.contents.find((item) => item.id === publication.contentId);
               const attempts = state.attempts.filter((item) => item.publicationId === publication.id);
@@ -42,7 +43,7 @@ export function PublishingDashboard() {
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {formatInTimezone(publication.scheduledAtUtc, publication.timezone)} ·{" "}
-                        {publication.attemptCount} attempts
+                        {t("app.publishing.attempts", { count: publication.attemptCount })}
                       </p>
                       {publication.lastErrorMessage ? (
                         <p className="mt-1 text-sm text-destructive">
@@ -57,13 +58,13 @@ export function PublishingDashboard() {
                             target="_blank"
                             rel="noopener noreferrer"
                           >
-                            View published post
+                            {t("app.publishing.viewPost")}
                           </a>
                         </p>
                       ) : null}
                       {attempts.length > 0 ? (
                         <p className="mt-1 text-xs text-muted-foreground">
-                          Last attempt: {attempts[0]?.status}
+                          {t("app.publishing.lastAttempt", { status: attempts[0]?.status ?? "" })}
                           {attempts[0]?.errorCode ? ` (${attempts[0].errorCode})` : ""}
                         </p>
                       ) : null}
@@ -78,11 +79,11 @@ export function PublishingDashboard() {
                         variant="secondary"
                         onClick={() =>
                           act({ type: "publication.retry", publicationId: publication.id }).catch(
-                            (error: Error) => toast.error(error.message),
+                            toastActionError,
                           )
                         }
                       >
-                        Retry
+                        {t("app.publishing.retry")}
                       </Button>
                     ) : null}
                     {["scheduled", "waiting_approval", "held", "paused"].includes(publication.status) &&
@@ -92,11 +93,11 @@ export function PublishingDashboard() {
                         variant="secondary"
                         onClick={() =>
                           act({ type: "publication.cancel", publicationId: publication.id }).catch(
-                            (error: Error) => toast.error(error.message),
+                            toastActionError,
                           )
                         }
                       >
-                        Cancel
+                        {t("app.publishing.cancel")}
                       </Button>
                     ) : null}
                   </div>
@@ -104,18 +105,16 @@ export function PublishingDashboard() {
               );
             })}
             {state.publications.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No publications yet. Schedule content from Calendar.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("app.publishing.none")}</p>
             ) : null}
           </section>
           <Card className="p-5">
-            <h2 className="font-heading text-lg font-bold">Notifications & audit</h2>
+            <h2 className="font-heading text-lg font-bold">{t("app.publishing.notificationsAudit")}</h2>
             <ul className="mt-3 grid gap-2 text-sm">
               {state.notifications.slice(0, 8).map((item) => (
                 <li key={item.id} className="rounded-xl bg-muted/50 px-3 py-2">
                   <strong>{item.title}</strong>
-                  {item.readAt ? "" : " · unread"} — {item.body}
+                  {item.readAt ? "" : ` · ${t("app.publishing.unread")}`} — {item.body}
                 </li>
               ))}
               {state.auditLogs.slice(0, 8).map((item) => (
@@ -190,7 +189,9 @@ export function AgencyHomeDashboard() {
                       <span>
                         {workspace.name} · {workspace.approvalMode}
                       </span>
-                      <span className="text-muted-foreground">quota {period?.quotaTotal ?? 0}</span>
+                      <span className="text-muted-foreground">
+                        {t("app.home.quota", { count: period?.quotaTotal ?? 0 })}
+                      </span>
                     </li>
                   );
                 })}

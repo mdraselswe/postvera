@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import type { ActorContext, PostveraRole, PostveraState } from "@/domain/postvera/types";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
-import type { PostveraContextValue } from "./postvera-state";
+import { toastActionError, type PostveraContextValue } from "./postvera-state";
 
 type Act = PostveraContextValue["act"];
 
@@ -76,7 +76,8 @@ export function InvitationsPanel({
       setDevLink(body.result?.devAcceptUrl ?? null);
       toast.success(body.result?.delivery?.status === "sent" ? t("app.invite.sentToast") : successToast);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action failed");
+      if (error instanceof Error) toastActionError(error);
+      else toast.error(t("app.actionFailed"));
     } finally {
       setBusy(false);
     }

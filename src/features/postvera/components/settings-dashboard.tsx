@@ -1,20 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { hasPermission } from "@/domain/postvera/permissions";
+import { useT } from "@/i18n/client";
 import { AccountDeletionPanel } from "./account-deletion-panel";
 import { InvitationsPanel } from "./invitations-panel";
 import { DashboardFrame } from "./postvera-dashboard";
+import { toastActionError } from "./postvera-state";
 
 export function SettingsDashboard() {
+  const t = useT();
   const [workspaceId, setWorkspaceId] = useState("");
   return (
-    <DashboardFrame title="Settings & social connections">
-      {({ state, fullState, act, actor, selectedWorkspaceId, setSelection }) => {
+    <DashboardFrame title={t("app.settings.title")}>
+      {({ state, fullState, act, actor, selectedWorkspaceId, setSelection, integrations }) => {
         const selectedWorkspace = selectedWorkspaceId || workspaceId || fullState.workspaces[0]?.id || "";
         const canConnect =
           Boolean(selectedWorkspace) && hasPermission(actor, "social.connect", selectedWorkspace);
@@ -23,13 +25,10 @@ export function SettingsDashboard() {
             <InvitationsPanel key={actor.userId} state={state} actor={actor} act={act} />
             <AccountDeletionPanel state={fullState} actor={actor} />
             <Card className="p-5">
-              <h2 className="font-heading text-lg font-bold">Connect accounts</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Clients connect their own accounts through official OAuth. Postvera never asks for social
-                passwords. Meta Advanced Access and TikTok audit are external approvals.
-              </p>
+              <h2 className="font-heading text-lg font-bold">{t("app.settings.connectAccounts")}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t("app.settings.connectHint")}</p>
               <label className="mt-4 grid gap-1 text-sm font-medium">
-                Client workspace
+                {t("app.settings.clientWorkspace")}
                 <select
                   className="min-h-11 rounded-xl border bg-background px-3"
                   value={selectedWorkspace}
@@ -45,21 +44,41 @@ export function SettingsDashboard() {
                   ))}
                 </select>
               </label>
+              {!actor.demo && !canConnect ? (
+                <p className="mt-4 text-sm text-muted-foreground">{t("app.settings.noConnectPermission")}</p>
+              ) : null}
               <div className="mt-4 flex flex-wrap gap-2">
                 {!actor.demo && canConnect ? (
                   <>
-                    <a
-                      className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
-                      href={`/api/postvera/oauth/meta/start?workspaceId=${selectedWorkspace}`}
-                    >
-                      Connect Facebook + Instagram
-                    </a>
-                    <a
-                      className="inline-flex min-h-11 items-center rounded-xl bg-secondary px-4 text-sm font-semibold text-secondary-foreground"
-                      href={`/api/postvera/oauth/tiktok/start?workspaceId=${selectedWorkspace}`}
-                    >
-                      Connect TikTok
-                    </a>
+                    {integrations.meta ? (
+                      <a
+                        className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+                        href={`/api/postvera/oauth/meta/start?workspaceId=${selectedWorkspace}`}
+                      >
+                        {t("app.settings.connectMeta")}
+                      </a>
+                    ) : (
+                      <Button type="button" disabled aria-describedby="pv-meta-not-configured">
+                        {t("app.settings.connectMeta")}
+                      </Button>
+                    )}
+                    {integrations.tiktok ? (
+                      <a
+                        className="inline-flex min-h-11 items-center rounded-xl bg-secondary px-4 text-sm font-semibold text-secondary-foreground"
+                        href={`/api/postvera/oauth/tiktok/start?workspaceId=${selectedWorkspace}`}
+                      >
+                        {t("app.settings.connectTiktok")}
+                      </a>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled
+                        aria-describedby="pv-tiktok-not-configured"
+                      >
+                        {t("app.settings.connectTiktok")}
+                      </Button>
+                    )}
                   </>
                 ) : null}
                 {actor.demo && canConnect
@@ -73,31 +92,56 @@ export function SettingsDashboard() {
                             type: "social.demo_connect",
                             workspaceId: selectedWorkspace,
                             platform,
-                          }).catch((error: Error) => toast.error(error.message))
+                          }).catch(toastActionError)
                         }
                       >
-                        Demo {platform}
+                        {t("app.settings.demoPlatform", { platform })}
                       </Button>
                     ))
                   : null}
               </div>
+              {!actor.demo && canConnect && !integrations.meta ? (
+                <p id="pv-meta-not-configured" className="mt-3 text-sm text-muted-foreground">
+                  {t("app.settings.metaNotConfigured")}
+                </p>
+              ) : null}
+              {!actor.demo && canConnect && !integrations.tiktok ? (
+                <p id="pv-tiktok-not-configured" className="mt-3 text-sm text-muted-foreground">
+                  {t("app.settings.tiktokNotConfigured")}
+                </p>
+              ) : null}
             </Card>
             <Card className="p-5">
-              <h2 className="font-heading text-lg font-bold">Pilot onboarding checklist</h2>
+              <h2 className="font-heading text-lg font-bold">{t("app.settings.checklist")}</h2>
               <ul className="mt-3 grid gap-2 text-sm">
                 {state.workspaces.map((workspace) => {
                   const checks = [
-                    ["Brand kit", state.brandKits.some((item) => item.workspaceId === workspace.id)],
-                    ["Package quota", state.packagePeriods.some((item) => item.workspaceId === workspace.id)],
-                    ["Posting slots", state.postingSlots.some((item) => item.workspaceId === workspace.id)],
                     [
-                      "Social account",
+                      t("app.settings.check.brandKit"),
+                      state.brandKits.some((item) => item.workspaceId === workspace.id),
+                    ],
+                    [
+                      t("app.settings.check.packageQuota"),
+                      state.packagePeriods.some((item) => item.workspaceId === workspace.id),
+                    ],
+                    [
+                      t("app.settings.check.postingSlots"),
+                      state.postingSlots.some((item) => item.workspaceId === workspace.id),
+                    ],
+                    [
+                      t("app.settings.check.socialAccount"),
                       state.connections.some(
                         (item) => item.workspaceId === workspace.id && item.status === "connected",
                       ),
                     ],
-                    ["First content", state.contents.some((item) => item.workspaceId === workspace.id)],
-                    ["First schedule", state.publications.some((item) => item.workspaceId === workspace.id)],
+                    [
+                      t("app.settings.check.firstContent"),
+                      state.contents.some((item) => item.workspaceId === workspace.id),
+                    ],
+                    [
+                      t("app.settings.check.firstSchedule"),
+                      state.publications.some((item) => item.workspaceId === workspace.id),
+                    ],
                   ] as const;
                   return (
                     <li key={workspace.id} className="rounded-xl border p-3">
@@ -110,7 +154,7 @@ export function SettingsDashboard() {
                           className="mt-2 inline-block font-semibold text-primary underline"
                           href={`/api/postvera/export?workspaceId=${workspace.id}`}
                         >
-                          Export workspace data (no tokens)
+                          {t("app.deletion.exportWorkspace")}
                         </a>
                       ) : null}
                     </li>
@@ -119,30 +163,41 @@ export function SettingsDashboard() {
               </ul>
             </Card>
             <Card className="p-5">
-              <h2 className="font-heading text-lg font-bold">Usage & plan</h2>
+              <h2 className="font-heading text-lg font-bold">{t("app.settings.usagePlan")}</h2>
               {fullState.planLimits.map((limits) => (
                 <p key={limits.organizationId} className="mt-2 text-sm text-muted-foreground">
-                  Plan {limits.plan}: {fullState.workspaces.length}/{limits.maxWorkspaces} workspaces ·{" "}
-                  {fullState.connections.length}/{limits.maxSocialAccounts} social accounts ·{" "}
-                  {fullState.members.length}/{limits.maxTeamMembers} team members ·{" "}
-                  {(fullState.media.reduce((sum, item) => sum + item.sizeBytes, 0) / 1048576).toFixed(1)} MB
-                  storage · {fullState.contents.length}/{limits.maxMonthlyContents} contents ·{" "}
-                  {fullState.publications.filter((item) => item.status === "published").length} published
+                  {t("app.settings.planLine", {
+                    plan: limits.plan,
+                    workspaces: fullState.workspaces.length,
+                    maxWorkspaces: limits.maxWorkspaces,
+                    social: fullState.connections.length,
+                    maxSocial: limits.maxSocialAccounts,
+                    members: fullState.members.length,
+                    maxMembers: limits.maxTeamMembers,
+                    storage: (
+                      fullState.media.reduce((sum, item) => sum + item.sizeBytes, 0) / 1048576
+                    ).toFixed(1),
+                    contents: fullState.contents.length,
+                    maxContents: limits.maxMonthlyContents,
+                    published: fullState.publications.filter((item) => item.status === "published").length,
+                  })}
                 </p>
               ))}
-              <p className="mt-2 text-sm text-muted-foreground">
-                Manual onboarding is active. Online billing provider is not selected or purchased.
-              </p>
+              <p className="mt-2 text-sm text-muted-foreground">{t("app.settings.manualBilling")}</p>
             </Card>
             {actor.role === "platform_admin" ? (
               <Card className="p-5">
-                <h2 className="font-heading text-lg font-bold">Admin support view</h2>
+                <h2 className="font-heading text-lg font-bold">{t("app.settings.adminSupport")}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {fullState.organizations.length} organizations · {fullState.workspaces.length} workspaces ·{" "}
-                  {fullState.connections.filter((item) => item.status !== "connected").length} connections
-                  needing attention ·{" "}
-                  {fullState.publications.filter((item) => ["failed", "held"].includes(item.status)).length}{" "}
-                  failed/held publications · {fullState.outbox.length} outbox events
+                  {t("app.settings.adminLine", {
+                    organizations: fullState.organizations.length,
+                    workspaces: fullState.workspaces.length,
+                    attention: fullState.connections.filter((item) => item.status !== "connected").length,
+                    failedHeld: fullState.publications.filter((item) =>
+                      ["failed", "held"].includes(item.status),
+                    ).length,
+                    outbox: fullState.outbox.length,
+                  })}
                 </p>
                 <ul className="mt-3 grid gap-1 text-sm">
                   {fullState.auditLogs.slice(0, 10).map((log) => (
@@ -153,7 +208,7 @@ export function SettingsDashboard() {
                 </ul>
               </Card>
             ) : null}
-            <section className="grid gap-3" aria-label="Social connections">
+            <section className="grid gap-3" aria-label={t("app.settings.socialConnections")}>
               {state.connections.map((connection) => (
                 <Card key={connection.id} id={`pv-connection-${connection.id}`} className="p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -168,7 +223,9 @@ export function SettingsDashboard() {
                         {connection.username ? ` · @${connection.username}` : ""}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Health: {connection.lastHealthCheckAt ?? "not checked"}
+                        {t("app.settings.health", {
+                          value: connection.lastHealthCheckAt ?? t("app.settings.notChecked"),
+                        })}
                       </p>
                     </div>
                     <Badge>{connection.status.replaceAll("_", " ")}</Badge>
@@ -179,12 +236,10 @@ export function SettingsDashboard() {
                         type="button"
                         variant="secondary"
                         onClick={() =>
-                          act({ type: "social.health", connectionId: connection.id }).catch((error: Error) =>
-                            toast.error(error.message),
-                          )
+                          act({ type: "social.health", connectionId: connection.id }).catch(toastActionError)
                         }
                       >
-                        Check health
+                        {t("app.settings.checkHealth")}
                       </Button>
                     ) : null}
                     {connection.status !== "disconnected" &&
@@ -194,18 +249,18 @@ export function SettingsDashboard() {
                         variant="outline"
                         onClick={() =>
                           act({ type: "social.disconnect", connectionId: connection.id }).catch(
-                            (error: Error) => toast.error(error.message),
+                            toastActionError,
                           )
                         }
                       >
-                        Disconnect
+                        {t("app.settings.disconnect")}
                       </Button>
                     ) : null}
                   </div>
                 </Card>
               ))}
               {state.connections.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No social accounts connected yet.</p>
+                <p className="text-sm text-muted-foreground">{t("app.settings.noSocial")}</p>
               ) : null}
             </section>
           </div>

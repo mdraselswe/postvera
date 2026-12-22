@@ -31,7 +31,7 @@ export function SignInForm() {
             password: String(form.get("password")),
           });
           setBusy(false);
-          if (result.error) toast.error(result.error.message ?? "Sign in failed");
+          if (result.error) toast.error(result.error.message ?? t("app.auth.signInFailed"));
           else router.push(localeHref(locale, "/app"));
         }}
       >
@@ -77,7 +77,7 @@ export function SignUpForm() {
             password: String(form.get("password")),
           });
           setBusy(false);
-          if (result.error) toast.error(result.error.message ?? "Sign up failed");
+          if (result.error) toast.error(result.error.message ?? t("app.auth.signUpFailed"));
           else router.push(localeHref(locale, "/auth/onboarding"));
         }}
       >
@@ -129,7 +129,7 @@ export function OnboardingForm() {
           const created = await authClient.organization.create({ name, slug });
           if (created.error || !created.data) {
             setBusy(false);
-            toast.error(created.error?.message ?? "Organization creation failed");
+            toast.error(created.error?.message ?? t("app.auth.orgFailed"));
             return;
           }
           const response = await fetch("/api/postvera/action", {
@@ -147,7 +147,7 @@ export function OnboardingForm() {
           setBusy(false);
           if (!response.ok) {
             const body = (await response.json()) as { error?: string };
-            toast.error(body.error ?? "Onboarding failed");
+            toast.error(body.error ?? t("app.auth.onboardingFailed"));
             return;
           }
           router.push(localeHref(locale, "/app/clients"));

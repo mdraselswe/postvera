@@ -18,14 +18,32 @@ default, with Client Approval and Notify-only modes when needed.
 - Phase 7: Pilot checklist, admin support view, export, telemetry allowlist, backup/restore runbooks.
 - Phase 8: Usage/plan limits, manual onboarding, billing adapter boundary, phase-2 backlog.
 
-Verified locally on 2026-12-22: migrations from an empty PostgreSQL 16
-database, Better Auth signup/organization/workspace flow, approval gate,
-workspace isolation, worker outbox/due processing, backup/restore drill, and
-full browser E2E (desktop + mobile) in demo mode. External verification is
-still pending: R2 bucket, Meta Advanced Access/business verification, TikTok
-Direct Post audit, hosting/domain, real client onboarding, and billing
-provider selection. Nothing here claims real Meta/TikTok publishing until
-those are completed with test accounts.
+Post-MVP local completion (also 2026-12-22): email invitations with secure
+accept flow, Meta data-deletion callback + account deletion, real workspace
+switcher/global search/notifications, organization aggregate revision with
+optimistic locking, localized (bn/en) dashboard body copy, and OAuth connect
+buttons that disable with an explanation when Meta/TikTok are unconfigured
+(safe config booleans only — never secret values). Migrations `0005`
+(invitation email/accept), `0006` (data deletion), `0007` (notification
+reads) and `0008` (aggregate revision) follow `0000`–`0004`.
+
+Verified locally on 2026-12-22: all 9 migrations from an empty PostgreSQL
+database (16 and 19), Better Auth signup/organization/workspace flow,
+approval gate, workspace isolation, invitations, notifications, concurrency
+conflicts, Meta/account deletion, worker outbox/due processing,
+backup/restore drill, `pnpm check` (112 unit tests), full browser E2E
+desktop + mobile in demo mode (108 passed, 0 skipped), DB-mode integration
+check (76 checks), `pnpm audit --prod` clean, and a secret scan clean.
+Dev-dependency audit still reports 8 transitive advisories
+(cross-spawn/vite/esbuild/minimatch via eslint/shadcn/drizzle-kit tooling);
+production dependencies are clean. Known localization remainder: enum/status
+values, server error/notification text, audit action names, and the
+development-only `/dev` gallery (404 in production) remain English.
+External verification is still pending: push, hosting/domain/deploy, R2
+bucket, Resend domain, Meta Advanced Access/business verification, TikTok
+Direct Post audit, real client OAuth/pilot, and billing/trademark decisions.
+Nothing here claims real Meta/TikTok publishing until those are completed
+with test accounts.
 
 Demo mode (local only): `APP_ENV=local`, `POSTVERA_DEMO_MODE=true`, blank
 `DATABASE_URL`/`BETTER_AUTH_SECRET` — clearly labelled sample data and fake

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { integrationStatus, serverEnv } from "@/config/env";
 import { PostveraError, requirePermission } from "@/domain/postvera/permissions";
 import type { ActorContext, PostveraState } from "@/domain/postvera/types";
 import {
@@ -555,7 +556,13 @@ async function executeAction(
     currentRevision = await persistState(actor, state, currentRevision);
   }
   for (const hook of afterPersist) await hook();
-  return { result, state: scopedState(finalState, actor), actor, revision: currentRevision };
+  return {
+    result,
+    state: scopedState(finalState, actor),
+    actor,
+    revision: currentRevision,
+    integrations: integrationStatus(serverEnv()),
+  };
 }
 
 // Demo publishing is serialized in-process: the demo aggregate has no row
@@ -638,15 +645,19 @@ async function runPublishingActionInner(
     state: scopedState(persisted.state, actor),
     actor,
     revision: persisted.revision,
+    integrations: integrationStatus(serverEnv()),
   };
 }
 
 export async function getStateForActor(actor: ActorContext) {
+  // Safe booleans only (never secret values) so the client can disable
+  // OAuth connect links that would otherwise land on a raw JSON error.
+  const integrations = integrationStatus(serverEnv());
   if (!actor.organizationId) {
-    return { actor, onboardingRequired: true, state: null, revision: null };
+    return { actor, onboardingRequired: true, state: null, revision: null, integrations };
   }
   const { state, revision } = await loadStateWithRevision(actor);
-  return { actor, onboardingRequired: false, state: scopedState(state, actor), revision };
+  return { actor, onboardingRequired: false, state: scopedState(state, actor), revision, integrations };
 }
 
 async function onboardOrganization(

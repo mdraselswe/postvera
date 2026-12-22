@@ -14,15 +14,15 @@ import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import type { WorkspaceSelection } from "../shell-logic";
 import { InvitationsPanel } from "./invitations-panel";
-import { usePostvera, type PostveraContextValue } from "./postvera-state";
+import { usePostvera, type PostveraContextValue, toastActionError } from "./postvera-state";
 
 const DEMO_ACTORS = [
-  ["demo-agency-owner", "Agency owner"],
-  ["demo-agency-manager", "Agency manager"],
-  ["demo-creator", "Content creator (A+B only)"],
-  ["demo-client-a", "Client A owner"],
-  ["demo-business-owner", "Business owner"],
-  ["demo-platform-admin", "Platform admin"],
+  ["demo-agency-owner", "app.role.agency_owner"],
+  ["demo-agency-manager", "app.role.agency_manager"],
+  ["demo-creator", "app.demoActor.creator"],
+  ["demo-client-a", "app.demoActor.clientA"],
+  ["demo-business-owner", "app.role.business_owner"],
+  ["demo-platform-admin", "app.demoActor.platformAdmin"],
 ] as const;
 
 export interface DashboardContext {
@@ -35,6 +35,8 @@ export interface DashboardContext {
   selection: WorkspaceSelection;
   setSelection: PostveraContextValue["setSelection"];
   selectedWorkspaceId: string | null;
+  /** Safe integration-config booleans (no secret values). */
+  integrations: { meta: boolean; tiktok: boolean };
 }
 
 export function DashboardFrame({
@@ -109,7 +111,7 @@ export function DashboardFrame({
             >
               {DEMO_ACTORS.map(([value, label]) => (
                 <option key={value} value={value}>
-                  {label}
+                  {t(label)}
                 </option>
               ))}
               {/* Members who joined by accepting a demo invitation. */}
@@ -142,6 +144,10 @@ export function DashboardFrame({
         selection,
         setSelection,
         selectedWorkspaceId,
+        integrations: {
+          meta: data.integrations?.meta ?? false,
+          tiktok: data.integrations?.tiktok ?? false,
+        },
       })}
     </div>
   );
@@ -184,7 +190,7 @@ export function ClientsDashboard() {
                           paused: form.get("paused") === "on",
                         })
                           .then(() => toast.success(t("app.saved")))
-                          .catch((error: Error) => toast.error(error.message));
+                          .catch(toastActionError);
                       }}
                     >
                       <select
@@ -193,13 +199,13 @@ export function ClientsDashboard() {
                         aria-label={t("app.approvalMode")}
                         className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm"
                       >
-                        <option value="direct">Direct</option>
-                        <option value="approval">Client Approval</option>
-                        <option value="notify">Notify-only</option>
+                        <option value="direct">{t("app.mode.direct")}</option>
+                        <option value="approval">{t("app.mode.approval")}</option>
+                        <option value="notify">{t("app.mode.notify")}</option>
                       </select>
                       <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
                         <input type="checkbox" name="paused" defaultChecked={workspace.paused} />
-                        Paused
+                        {t("app.paused")}
                       </label>
                       <Button type="submit" variant="secondary">
                         {t("app.save")}
@@ -232,7 +238,7 @@ export function ClientsDashboard() {
                         formElement.reset();
                         toast.success(t("app.saved"));
                       })
-                      .catch((error: Error) => toast.error(error.message));
+                      .catch(toastActionError);
                   }}
                 >
                   <Label>
@@ -253,9 +259,9 @@ export function ClientsDashboard() {
                       name="approvalMode"
                       className="min-h-11 w-full rounded-xl border border-input bg-card px-3"
                     >
-                      <option value="direct">Direct (default)</option>
-                      <option value="approval">Client Approval</option>
-                      <option value="notify">Notify-only</option>
+                      <option value="direct">{t("app.mode.directDefault")}</option>
+                      <option value="approval">{t("app.mode.approval")}</option>
+                      <option value="notify">{t("app.mode.notify")}</option>
                     </select>
                   </Label>
                   <Label>
