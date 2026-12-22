@@ -68,6 +68,59 @@ export function SettingsDashboard() {
                   : null}
               </div>
             </Card>
+            <Card className="p-5">
+              <h2 className="font-heading text-lg font-bold">Pilot onboarding checklist</h2>
+              <ul className="mt-3 grid gap-2 text-sm">
+                {state.workspaces.map((workspace) => {
+                  const checks = [
+                    ["Brand kit", state.brandKits.some((item) => item.workspaceId === workspace.id)],
+                    ["Package quota", state.packagePeriods.some((item) => item.workspaceId === workspace.id)],
+                    ["Posting slots", state.postingSlots.some((item) => item.workspaceId === workspace.id)],
+                    [
+                      "Social account",
+                      state.connections.some(
+                        (item) => item.workspaceId === workspace.id && item.status === "connected",
+                      ),
+                    ],
+                    ["First content", state.contents.some((item) => item.workspaceId === workspace.id)],
+                    ["First schedule", state.publications.some((item) => item.workspaceId === workspace.id)],
+                  ] as const;
+                  return (
+                    <li key={workspace.id} className="rounded-xl border p-3">
+                      <strong>{workspace.name}</strong>
+                      <span className="mt-1 block text-muted-foreground">
+                        {checks.map(([label, done]) => `${done ? "✓" : "○"} ${label}`).join(" · ")}
+                      </span>
+                      <a
+                        className="mt-2 inline-block font-semibold text-primary underline"
+                        href={`/api/postvera/export?workspaceId=${workspace.id}`}
+                      >
+                        Export workspace data (no tokens)
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+            {actor.role === "platform_admin" ? (
+              <Card className="p-5">
+                <h2 className="font-heading text-lg font-bold">Admin support view</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {state.organizations.length} organizations · {state.workspaces.length} workspaces ·{" "}
+                  {state.connections.filter((item) => item.status !== "connected").length} connections needing
+                  attention ·{" "}
+                  {state.publications.filter((item) => ["failed", "held"].includes(item.status)).length}{" "}
+                  failed/held publications · {state.outbox.length} outbox events
+                </p>
+                <ul className="mt-3 grid gap-1 text-sm">
+                  {state.auditLogs.slice(0, 10).map((log) => (
+                    <li key={log.id}>
+                      {log.action} · {log.entityType} · {log.createdAt}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
             <section className="grid gap-3" aria-label="Social connections">
               {state.connections.map((connection) => (
                 <Card key={connection.id} className="p-4">
