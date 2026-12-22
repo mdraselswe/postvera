@@ -120,6 +120,15 @@ export function stripInvitationTokenHash<T extends { tokenHash?: string }>(invit
   return copy;
 }
 
+/** Connection copy safe to send to clients: provider user hash removed. */
+export function stripConnectionProviderHash<T extends { providerUserIdHash?: string | null }>(
+  connection: T,
+): T {
+  const copy = { ...connection };
+  delete copy.providerUserIdHash;
+  return copy;
+}
+
 /** Filter a full state down to what the actor may see. Server-side always. */
 export function scopedState(state: PostveraState, actor: ActorContext): PostveraState {
   const orgWorkspaces = state.workspaces.filter(
@@ -145,7 +154,7 @@ export function scopedState(state: PostveraState, actor: ActorContext): Postvera
       .filter((invite) => canViewInvitation(actor, invite))
       .map(stripInvitationTokenHash),
     brandKits: inScope(state.brandKits),
-    connections: inScope(state.connections),
+    connections: inScope(state.connections).map(stripConnectionProviderHash),
     media: inScope(state.media),
     contents: inScope(state.contents),
     variants: inScope(state.variants),
@@ -522,7 +531,13 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraWorkspaceMembers)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraWorkspaceMembers.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraWorkspaceMembers.id,
+          set: values,
+          // A stale aggregate must not resurrect a membership revoked by
+          // account deletion.
+          setWhere: sql`${schema.postveraWorkspaceMembers.status} <> 'revoked' or excluded.status = 'revoked'`,
+        });
     }
     // Invitations persist from the unscoped state: scopedState strips the
     // token hash for the browser, and only invitations this actor may
@@ -617,7 +632,13 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraContentVariants)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraContentVariants.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraContentVariants.id,
+          set: values,
+          // Never re-link a variant to a connection tombstoned by data
+          // deletion from a stale aggregate snapshot.
+          setWhere: sql`excluded.social_connection_id is null or not exists (select 1 from postvera_social_connections c where c.id = excluded.social_connection_id and c.status = 'revoked')`,
+        });
       await tx
         .delete(schema.postveraContentVariantMedia)
         .where(eq(schema.postveraContentVariantMedia.variantId, variant.id));
@@ -645,7 +666,13 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraPublications)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraPublications.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraPublications.id,
+          set: values,
+          // Cancelled is terminal (incl. data-deletion cancels): a stale
+          // aggregate must never move a publication back to scheduled.
+          setWhere: sql`${schema.postveraPublications.status} <> 'cancelled' or excluded.status = 'cancelled'`,
+        });
     }
     for (const comment of scoped.comments) {
       await tx
@@ -725,7 +752,10 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
           },
         });
     }
-    for (const connection of scoped.connections) {
+    // Connections persist from the unscoped state: scopedState strips the
+    // provider user hash for the browser. Only visible workspaces write.
+    const visibleWorkspaceIds = new Set(scoped.workspaces.map((workspace) => workspace.id));
+    for (const connection of state.connections.filter((item) => visibleWorkspaceIds.has(item.workspaceId))) {
       const values = {
         ...connection,
         tokenExpiresAt: connection.tokenExpiresAt ? new Date(connection.tokenExpiresAt) : null,
@@ -736,7 +766,14 @@ export async function persistDbState(actor: ActorContext, state: PostveraState):
       await tx
         .insert(schema.postveraSocialConnections)
         .values(values)
-        .onConflictDoUpdate({ target: schema.postveraSocialConnections.id, set: values });
+        .onConflictDoUpdate({
+          target: schema.postveraSocialConnections.id,
+          set: values,
+          // A connection tombstoned by data deletion stays revoked with its
+          // identifiers wiped, whatever a stale aggregate snapshot holds.
+          // Reconnecting creates a fresh connection row instead.
+          setWhere: sql`${schema.postveraSocialConnections.status} <> 'revoked' or excluded.status = 'revoked'`,
+        });
     }
     for (const log of scoped.auditLogs.slice(0, 200)) {
       await tx

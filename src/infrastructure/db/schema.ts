@@ -547,6 +547,14 @@ export const postveraSocialConnections = pgTable(
       .references(() => postveraWorkspaces.id, { onDelete: "cascade" }),
     platform: text("platform").notNull(),
     externalAccountId: text("external_account_id").notNull(),
+    // HMAC-SHA256 (keyed by META_APP_SECRET, domain-separated) of the Meta
+    // app-scoped user id that granted access. externalAccountId is the
+    // Page/Instagram id, NOT the user id, so the data-deletion callback
+    // locates connections by this hash. The raw Meta user id is never
+    // stored. Null for fake/TikTok and for Meta connections created before
+    // this column existed (those must reconnect to become deletable by
+    // callback; see docs/legal/data-retention-and-deletion.md).
+    providerUserIdHash: text("provider_user_id_hash"),
     displayName: text("display_name").notNull(),
     username: text("username"),
     avatarUrl: text("avatar_url"),
@@ -565,6 +573,7 @@ export const postveraSocialConnections = pgTable(
       table.externalAccountId,
     ),
     index("connection_workspace_idx").on(table.workspaceId),
+    index("connection_provider_user_idx").on(table.providerUserIdHash),
   ],
 );
 
@@ -609,4 +618,47 @@ export const postveraConnectionEvents = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("connection_event_workspace_idx").on(table.workspaceId)],
+);
+
+// --- Data deletion requests (Meta callback + user account deletion) ---
+export const postveraDataDeletionRequests = pgTable(
+  "postvera_data_deletion_requests",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(), // meta | user
+    // Meta: HMAC of the app-scoped user id (same value as
+    // postvera_social_connections.provider_user_id_hash). User: SHA-256 of
+    // the Postvera user id. Raw provider/user ids are not kept here.
+    subjectHash: text("subject_hash").notNull(),
+    // Idempotency discriminator: Meta signed_request issued_at (or payload
+    // hash when absent), "account" for user deletion. A Meta retry of the
+    // same event collides and returns the original confirmation code; a
+    // genuinely new deletion after reconnecting has a new issued_at and
+    // executes again.
+    sourceKey: text("source_key").notNull(),
+    // SHA-256 of the confirmation code. The code itself is derived by HMAC
+    // from the app secret + subject + source, so it is unguessable, never
+    // stored in plaintext, and a repeated callback re-derives the same code.
+    confirmationCodeHash: text("confirmation_code_hash").notNull(),
+    status: text("status").notNull().default("pending"), // pending | processing | completed | failed | cancelled
+    // User deletion only: the account to delete at execution time. Cleared
+    // when execution completes. Always null for Meta requests.
+    userId: text("user_id"),
+    // Generic aggregate counts only (connections, credentials, ...). No
+    // names, emails, external ids or other personal data.
+    counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+    errorCode: text("error_code"),
+    attempts: integer("attempts").notNull().default(0),
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    scheduledFor: ts("scheduled_for"),
+    completedAt: ts("completed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("deletion_request_subject_unique").on(table.kind, table.subjectHash, table.sourceKey),
+    uniqueIndex("deletion_request_code_unique").on(table.confirmationCodeHash),
+    index("deletion_request_status_idx").on(table.status, table.scheduledFor),
+    index("deletion_request_user_idx").on(table.userId),
+  ],
 );

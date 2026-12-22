@@ -1,6 +1,10 @@
 # Phase 5 — Meta connector
 
-Implemented: single-use hashed OAuth state (10 min), Facebook Login authorization URL, code → short-lived → long-lived token exchange, Page listing with linked Instagram professional account, encrypted Page-token storage (AES-256-GCM, key version), Facebook feed/photo/video publish, Instagram container → status → media_publish, health/disconnect, normalized Meta errors (190 auth, 4/17/32/613 rate limit, 100/200/10 permanent), privacy/terms/data-deletion pages, signed data-deletion callback.
+Implemented: single-use hashed OAuth state (10 min), Facebook Login authorization URL, code → short-lived → long-lived token exchange, Page listing with linked Instagram professional account, encrypted Page-token storage (AES-256-GCM, key version), Facebook feed/photo/video publish, Instagram container → status → media_publish, health/disconnect, normalized Meta errors (190 auth, 4/17/32/613 rate limit, 100/200/10 permanent), privacy/terms/data-deletion pages (bn/en), signed data-deletion callback
+that deletes credentials/Meta-derived data transactionally with an
+idempotent hashed confirmation code and status lookup, hashed Meta
+app-scoped user id stored per connection for callback matching, and
+self-serve account deletion (docs/legal/data-retention-and-deletion.md).
 
 External pending: Meta developer app, Business Verification, Advanced Access/App Review for pages_manage_posts and instagram_content_publish, test Page/IG professional account, production redirect/data-deletion URLs. No real Meta publishing is claimed.
 

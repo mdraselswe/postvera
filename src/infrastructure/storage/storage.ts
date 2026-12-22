@@ -1,7 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { isDemoMode, serverEnv } from "@/config/env";
 import { PostveraError } from "@/domain/postvera/permissions";
@@ -159,4 +165,14 @@ export async function writeLocalObject(storageKey: string, body: ArrayBuffer) {
 
 export async function readLocalObject(storageKey: string) {
   return readFile(localPath(storageKey));
+}
+
+/** Delete a stored object (data-deletion execution). Missing is success. */
+export async function deleteStoredObject(storageKey: string): Promise<void> {
+  const env = serverEnv();
+  if (r2Configured()) {
+    await s3().send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: storageKey }));
+    return;
+  }
+  await rm(localPath(storageKey), { force: true });
 }

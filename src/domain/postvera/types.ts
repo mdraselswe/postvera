@@ -167,6 +167,11 @@ export interface SocialConnectionRecord {
   workspaceId: string;
   platform: Platform;
   externalAccountId: string;
+  /**
+   * Server-internal HMAC of the granting Meta app-scoped user id (see
+   * schema). scopedState strips it; it never reaches the browser/export.
+   */
+  providerUserIdHash?: string | null;
   displayName: string;
   username: string | null;
   avatarUrl: string | null;

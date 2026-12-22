@@ -23,6 +23,15 @@ composer with both variants -> schedule -> calendar -> publishing monitor
 status -> disconnect + export. Narrate that approval is optional and Direct
 is the default.
 
+Data deletion: configure the callback URL
+`https://<domain>/api/postvera/meta/data-deletion` in the Meta app. It
+verifies the signed request, deletes tokens and Meta-derived data, and
+returns `{url, confirmation_code}`; the status page is
+`https://<domain>/en/data-deletion/` (Bangla unprefixed). See
+docs/legal/data-retention-and-deletion.md. Reviewer flow addition: remove
+the app from the test Facebook account, then show the confirmation-code
+status page reporting completed and the connection revoked in Settings.
+
 Known gaps before submission: 1024px app icon + reviewer screenshots to
 capture from the deployed build; deauthorize callback decision; token-expiry
 ops are manual health checks for pilot.

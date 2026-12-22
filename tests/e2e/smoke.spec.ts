@@ -219,6 +219,20 @@ test.describe("smoke", () => {
     await expect(page.getByText(/not valid/)).toBeVisible();
   });
 
+  test("data deletion page: status lookup rejects an unknown code", async ({ page }) => {
+    await page.goto("/en/data-deletion/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Data deletion");
+    await page.getByLabel("Confirmation code").fill("pv-del-bogus-bogus-bogus-bogus");
+    await page.getByRole("button", { name: "Check status" }).click();
+    await expect(page.getByText(/No deletion request was found/)).toBeVisible();
+  });
+
+  test("settings shows the account deletion panel", async ({ page }) => {
+    await page.goto("/en/app/settings/");
+    await expect(page.getByRole("heading", { name: "Delete account" })).toBeVisible();
+    await expect(page.getByText(/disabled in local demo mode/)).toBeVisible();
+  });
+
   test("health endpoint returns safe status", async ({ request }) => {
     const response = await request.get("/api/health");
     expect(response.status()).toBe(200);

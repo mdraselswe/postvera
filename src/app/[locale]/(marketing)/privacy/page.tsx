@@ -1,21 +1,20 @@
-export default function Page() {
+import { ROUTES } from "@/config/routes";
+import { getLocale, getT } from "@/i18n/server";
+import { pageMetadata } from "@/lib/metadata";
+
+export async function generateMetadata() {
+  const t = await getT();
+  return pageMetadata(t("privacy.title"), t("privacy.intro"), ROUTES.privacy, await getLocale());
+}
+
+export default async function Page() {
+  const t = await getT();
   return (
     <main className="mx-auto grid max-w-3xl gap-4 px-4 py-12">
-      <h1 className="font-heading text-3xl font-bold">Privacy Policy</h1>
-      <p>
-        Postvera helps agencies and businesses schedule social media content. We process account details,
-        client workspace data, media you upload, captions, schedules, approval comments, and encrypted
-        social-platform access tokens needed to publish on your instruction.
-      </p>
-      <p>
-        We never ask for Facebook, Instagram, or TikTok passwords. Social tokens are encrypted, never shown in
-        the app, and deleted when an account is disconnected. Workspace data is isolated by organization and
-        client workspace permissions.
-      </p>
-      <p>
-        You may request export or deletion of workspace data from Settings or through the data-deletion page.
-        Final legal review and operator contact details must be added before public launch.
-      </p>
+      <h1 className="font-heading text-3xl font-bold">{t("privacy.title")}</h1>
+      <p>{t("privacy.intro")}</p>
+      <p>{t("privacy.tokens")}</p>
+      <p>{t("privacy.rights")}</p>
     </main>
   );
 }

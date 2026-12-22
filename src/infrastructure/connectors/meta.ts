@@ -90,6 +90,8 @@ export interface MetaPage {
 
 export async function exchangeMetaCode(code: string): Promise<{
   userToken: string;
+  /** App-scoped Meta user id that granted access (data-deletion key). */
+  metaUserId: string;
   expiresInSeconds: number | null;
   pages: MetaPage[];
 }> {
@@ -114,6 +116,9 @@ export async function exchangeMetaCode(code: string): Promise<{
   const long = await fetch(`${metaGraphBase()}/oauth/access_token?${longParams.toString()}`);
   const longBody = (await long.json()) as { access_token?: string; expires_in?: number };
   const userToken = longBody.access_token ?? shortBody.access_token;
+  const me = await graph("/me?fields=id", { method: "GET", accessToken: userToken });
+  const metaUserId = typeof me.body.id === "string" ? me.body.id : "";
+  if (!me.ok || !metaUserId) throw new Error("Meta user lookup failed");
   const accounts = await graph(
     "/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}",
     { method: "GET", accessToken: userToken },
@@ -130,7 +135,7 @@ export async function exchangeMetaCode(code: string): Promise<{
       instagramUsername: instagram?.username ?? null,
     };
   });
-  return { userToken, expiresInSeconds: longBody.expires_in ?? null, pages };
+  return { userToken, metaUserId, expiresInSeconds: longBody.expires_in ?? null, pages };
 }
 
 export class MetaConnector implements SocialConnector {

@@ -19,4 +19,8 @@ needed at pilot scale.
 - Media/health queues exist in code but have no consumer yet; token refresh
   and periodic health checks are manual (Settings -> check connection) until
   that worker lands. This is a known pilot limitation, not silent behaviour.
+- Account deletions past their 7-day grace period execute on the same
+  30-second sweep (`executeDueAccountDeletions`); if the worker is down,
+  deletions wait — check `postvera_data_deletion_requests` for pending rows
+  past `scheduled_for` (see docs/legal/data-retention-and-deletion.md).
 - Logs: stdout, one line per event; retain per host policy, never log tokens.

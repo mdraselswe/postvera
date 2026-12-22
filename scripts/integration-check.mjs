@@ -9,6 +9,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(base)) {
   throw new Error("integration-check only runs against localhost");
 }
 const stamp = Date.now().toString(36);
+const TEST_PASSWORD = `Throwaway-${stamp}-password!`;
 
 function client() {
   let cookie = "";
@@ -65,7 +66,7 @@ async function signup(c, label) {
   const result = await c.post("/api/auth/sign-up/email", {
     name: `Integration ${label}`,
     email,
-    password: `Throwaway-${stamp}-password!`,
+    password: TEST_PASSWORD,
   });
   assert(result.status === 200, `signup ${label}`, result);
   return email;
@@ -276,5 +277,132 @@ const crossOrigin = await fetch(`${base}/api/postvera/action`, {
   body: JSON.stringify({ type: "publishing.process_due" }),
 });
 assert(crossOrigin.status === 403, "cross-origin action blocked", crossOrigin.status);
+
+// --- Data deletion: Meta callback, status lookup, account deletion ---
+const bogusStatus = await anon.get("/api/postvera/data-deletion/status?code=pv-del-bogus-bogus-bogus-bogus");
+assert(bogusStatus.status === 404, "unknown deletion code is 404", bogusStatus);
+
+const metaSecret = process.env.POSTVERA_TEST_META_SECRET;
+if (metaSecret) {
+  const { createHmac } = await import("node:crypto");
+  const payload = Buffer.from(
+    JSON.stringify({
+      user_id: `integration-meta-${stamp}`,
+      algorithm: "HMAC-SHA256",
+      issued_at: Math.floor(Date.now() / 1000),
+    }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", metaSecret).update(payload).digest("base64url");
+  const signedRequest = `${signature}.${payload}`;
+  const callMeta = (value) =>
+    fetch(`${base}/api/postvera/meta/data-deletion`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ signed_request: value }),
+    });
+  const first = await callMeta(signedRequest);
+  const firstBody = await first.json();
+  assert(
+    first.status === 200 &&
+      firstBody.confirmation_code &&
+      firstBody.url.includes(firstBody.confirmation_code),
+    "meta deletion callback returns url + confirmation_code",
+    firstBody,
+  );
+  const repeat = await callMeta(signedRequest);
+  const repeatBody = await repeat.json();
+  assert(
+    repeatBody.confirmation_code === firstBody.confirmation_code,
+    "meta deletion callback is idempotent (same code)",
+    repeatBody,
+  );
+  const status = await anon.get(
+    `/api/postvera/data-deletion/status?code=${encodeURIComponent(firstBody.confirmation_code)}`,
+  );
+  assert(status.status === 200 && status.body.status === "completed", "deletion status completed", status);
+  assert(!JSON.stringify(status.body).includes(stamp), "deletion status leaks no personal data", status.body);
+  const tampered = await callMeta(`${signature}.${Buffer.from('{"user_id":"999"}').toString("base64url")}`);
+  assert(tampered.status === 403, "tampered signed_request rejected", tampered.status);
+} else {
+  console.log("skip - meta deletion callback (set POSTVERA_TEST_META_SECRET to the server META_APP_SECRET)");
+}
+
+// Sole owner with other members is blocked.
+const ownerEmail = `integration-owner-${stamp}@example.test`;
+const blocked = await owner.post("/api/postvera/account/deletion", {
+  action: "request",
+  emailConfirmation: ownerEmail,
+  password: TEST_PASSWORD,
+});
+assert(blocked.status === 409, "sole owner with members blocked from account deletion", blocked);
+
+// Solo user: wrong confirmations rejected, schedule + cancel, then immediate.
+const solo = client();
+const soloEmail = await signup(solo, "solo");
+const soloOrg = await solo.post("/api/auth/organization/create", {
+  name: `Integration Solo ${stamp}`,
+  slug: `integration-solo-${stamp}`,
+});
+assert(soloOrg.status === 200, "solo organization", soloOrg);
+await solo.action({
+  type: "organization.onboard",
+  organizationId: soloOrg.body.id,
+  name: `Integration Solo ${stamp}`,
+  organizationType: "business",
+  workspaceName: "Solo Workspace",
+  timezone: "Asia/Dhaka",
+});
+const wrongEmail = await solo.post("/api/postvera/account/deletion", {
+  action: "request",
+  emailConfirmation: "not-the-email@example.test",
+  password: TEST_PASSWORD,
+});
+assert(wrongEmail.status === 400, "account deletion email mismatch rejected", wrongEmail);
+const wrongPassword = await solo.post("/api/postvera/account/deletion", {
+  action: "request",
+  emailConfirmation: soloEmail,
+  password: "wrong-password-value",
+});
+assert(wrongPassword.status === 403, "account deletion wrong password rejected", wrongPassword);
+const scheduledDeletion = await solo.post("/api/postvera/account/deletion", {
+  action: "request",
+  emailConfirmation: soloEmail,
+  password: TEST_PASSWORD,
+});
+assert(
+  scheduledDeletion.status === 200 && scheduledDeletion.body.request?.status === "pending",
+  "account deletion scheduled with grace period",
+  scheduledDeletion,
+);
+const cancelledDeletion = await solo.post("/api/postvera/account/deletion", { action: "cancel" });
+assert(
+  cancelledDeletion.status === 200 && cancelledDeletion.body.request === null,
+  "account deletion cancelled in grace period",
+  cancelledDeletion,
+);
+const accountExport = await solo.get("/api/postvera/export/account");
+assert(
+  accountExport.status === 200 && accountExport.body.account?.email === soloEmail,
+  "account export",
+  accountExport,
+);
+const immediateDeletion = await solo.post("/api/postvera/account/deletion", {
+  action: "request",
+  emailConfirmation: soloEmail,
+  password: TEST_PASSWORD,
+  executeNow: true,
+});
+assert(
+  immediateDeletion.status === 200 && immediateDeletion.body.executed === true,
+  "account deletion executed immediately",
+  immediateDeletion,
+);
+const afterDeletion = await solo.get("/api/postvera/state");
+assert(afterDeletion.status === 401, "sessions revoked after account deletion", afterDeletion);
+const relogin = await client().post("/api/auth/sign-in/email", {
+  email: soloEmail,
+  password: TEST_PASSWORD,
+});
+assert(relogin.status !== 200, "deleted account cannot sign in", relogin);
 
 console.log("integration-check: all checks passed");

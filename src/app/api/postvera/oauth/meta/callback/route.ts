@@ -7,6 +7,8 @@ import {
   upsertConnection,
 } from "@/features/postvera/server/connection-service";
 import { loadState, persistState } from "@/features/postvera/server/service";
+import { hashMetaUserId } from "@/features/postvera/server/deletion-service";
+import { serverEnv } from "@/config/env";
 
 export async function GET(request: NextRequest) {
   const settings = new URL("/en/app/settings", request.nextUrl.origin);
@@ -21,6 +23,11 @@ export async function GET(request: NextRequest) {
     const expiresAt = exchanged.expiresInSeconds
       ? new Date(Date.now() + exchanged.expiresInSeconds * 1000).toISOString()
       : null;
+    const secret = serverEnv().META_APP_SECRET;
+    if (!secret) throw new Error("Meta app secret is not configured");
+    // Only the HMAC of the app-scoped user id is stored, so the signed
+    // data-deletion callback can locate these connections later.
+    const providerUserIdHash = hashMetaUserId(exchanged.metaUserId, secret);
     const credentials: { id: string; token: string }[] = [];
     for (const page of exchanged.pages) {
       if (!page.accessToken) continue;
@@ -28,6 +35,7 @@ export async function GET(request: NextRequest) {
         workspaceId,
         platform: "facebook",
         externalAccountId: page.id,
+        providerUserIdHash,
         displayName: page.name,
         scopes: [...META_SCOPES],
         tokenExpiresAt: expiresAt,
@@ -39,6 +47,7 @@ export async function GET(request: NextRequest) {
           workspaceId,
           platform: "instagram",
           externalAccountId: page.instagramId,
+          providerUserIdHash,
           displayName: page.instagramUsername ?? `${page.name} Instagram`,
           username: page.instagramUsername,
           scopes: [...META_SCOPES],

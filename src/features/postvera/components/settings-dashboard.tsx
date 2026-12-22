@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AccountDeletionPanel } from "./account-deletion-panel";
 import { InvitationsPanel } from "./invitations-panel";
 import { DashboardFrame } from "./postvera-dashboard";
 
@@ -17,6 +18,7 @@ export function SettingsDashboard() {
         return (
           <div className="grid gap-6">
             <InvitationsPanel key={actor.userId} state={state} actor={actor} act={act} />
+            <AccountDeletionPanel state={state} actor={actor} />
             <Card className="p-5">
               <h2 className="font-heading text-lg font-bold">Connect accounts</h2>
               <p className="mt-1 text-sm text-muted-foreground">

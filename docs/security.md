@@ -3,9 +3,12 @@
 > Postvera specifics: Better Auth sessions, per-workspace role checks on every
 > server action, AES-256-GCM encrypted social tokens, single-use OAuth state,
 > same-origin + rate-limit guard on mutations, signed purpose-bound local
-> uploads, token-free exports, demo mode rejected outside local, audit log.
-> Known gaps: no CSP yet, in-process rate limiter (single instance), Meta
-> data-deletion callback acknowledges only (see legal launch checklist).
+> uploads, token-free exports, demo mode rejected outside local, audit log,
+> Meta data-deletion callback that actually deletes credentials/Meta data
+> (hashed subject + confirmation code, idempotent) and self-serve account
+> deletion with password confirmation and a sole-owner guard
+> (docs/legal/data-retention-and-deletion.md).
+> Known gaps: no CSP yet, in-process rate limiter (single instance).
 
 What the starter does, and what each project adds.
 

@@ -203,6 +203,50 @@ export const en = {
   "app.accept.goToApp": "Go to Postvera",
   "app.accept.verifyNote":
     "Check your inbox to verify your email, then open the invitation link again to accept.",
+  "deletion.title": "Data deletion",
+  "deletion.intro":
+    "Disconnecting a social account deletes its stored access token immediately and pauses scheduled posts for that account.",
+  "deletion.meta":
+    "If you remove Postvera from your Facebook or Instagram account, Meta sends us a signed deletion request. We then delete the stored access tokens, disconnect the affected Facebook Pages and Instagram accounts, cancel their unpublished scheduled posts, and remove Meta account identifiers from published-post history. You receive a confirmation code from Meta; check its status below.",
+  "deletion.account":
+    "To delete your Postvera account and personal data, sign in and use Settings → Delete account. You can export your data first. Deletion is scheduled after a {days}-day grace period (cancellable) or can run immediately if you choose. If you are the sole owner of an organization with other members, transfer ownership first so client workspaces are not stranded.",
+  "deletion.retention":
+    "We keep only a generic deletion record (status, timestamps and counts) and minimal published-post history (platform and time, without Meta identifiers) for audit and quota records. Internal comments and client content in shared organizations stay with the organization, with your name removed.",
+  "deletion.lookup.title": "Check a deletion confirmation code",
+  "deletion.lookup.label": "Confirmation code",
+  "deletion.lookup.button": "Check status",
+  "deletion.lookup.checking": "Checking…",
+  "deletion.lookup.notFound": "No deletion request was found for that code.",
+  "deletion.lookup.error": "Status lookup failed. Try again shortly.",
+  "deletion.lookup.status": "Status: {status}",
+  "deletion.lookup.requested": "Requested: {date}",
+  "deletion.lookup.completed": "Completed: {date}",
+  "deletion.lookup.scheduled": "Scheduled for: {date}",
+  "privacy.title": "Privacy Policy",
+  "privacy.intro":
+    "Postvera helps agencies and businesses schedule social media content. We process account details, client workspace data, media you upload, captions, schedules, approval comments, and encrypted social-platform access tokens needed to publish on your instruction.",
+  "privacy.tokens":
+    "We never ask for Facebook, Instagram, or TikTok passwords. Social tokens are encrypted, never shown in the app, and deleted when an account is disconnected or when Meta sends a signed data-deletion request. We store only a one-way hash of the Meta user id that connected an account, so deletion requests can find it; the raw id is never stored.",
+  "privacy.rights":
+    "You may export workspace data from Settings, export your account data, and delete your account from Settings → Delete account. Meta deletion requests are handled automatically through our signed callback and can be tracked with the confirmation code on the data-deletion page. Final legal review and operator contact details must be added before public launch.",
+  "app.deletion.title": "Delete account",
+  "app.deletion.body":
+    "Deleting your account removes your profile, sessions, memberships and personal attribution. Content in shared organizations stays with the organization with your name removed. Export first if you need a copy.",
+  "app.deletion.exportAccount": "Export account data",
+  "app.deletion.exportWorkspace": "Export workspace data (no tokens)",
+  "app.deletion.blocked":
+    "You are the sole owner of {organizations} with other members. Transfer ownership or remove the other members before deleting your account.",
+  "app.deletion.pending":
+    "Deletion is scheduled for {date}. Confirmation code: {code}. You can cancel before then.",
+  "app.deletion.cancel": "Cancel deletion",
+  "app.deletion.emailLabel": "Type your account email to confirm",
+  "app.deletion.passwordLabel": "Your password",
+  "app.deletion.schedule": "Schedule deletion in {days} days",
+  "app.deletion.now": "Delete immediately",
+  "app.deletion.done": "Your account has been deleted.",
+  "app.deletion.scheduledToast": "Account deletion scheduled",
+  "app.deletion.cancelledToast": "Account deletion cancelled",
+  "app.deletion.demo": "Account deletion is disabled in local demo mode.",
   "dev.title": "Design system",
   "dev.sub": "Tokens, themes and components of this project. Only in development.",
 } as const;

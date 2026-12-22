@@ -74,6 +74,7 @@ export function upsertConnection(
     workspaceId: string;
     platform: Platform;
     externalAccountId: string;
+    providerUserIdHash?: string | null;
     displayName: string;
     username?: string | null;
     scopes?: string[];
@@ -94,6 +95,7 @@ export function upsertConnection(
     throw new PostveraError("plan_limit", "Social account plan limit reached", 403);
   }
   if (existing) {
+    existing.providerUserIdHash = input.providerUserIdHash ?? existing.providerUserIdHash;
     existing.displayName = input.displayName;
     existing.username = input.username ?? existing.username;
     existing.status = "connected";
@@ -109,6 +111,7 @@ export function upsertConnection(
     workspaceId: input.workspaceId,
     platform: input.platform,
     externalAccountId: input.externalAccountId,
+    providerUserIdHash: input.providerUserIdHash ?? null,
     displayName: input.displayName,
     username: input.username ?? null,
     avatarUrl: null,

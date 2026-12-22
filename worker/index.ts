@@ -4,6 +4,7 @@ import { closeDb, getDb, schema } from "../src/infrastructure/db/client";
 import { getQueue, OUTBOX_QUEUE, PUBLISH_QUEUE } from "../src/infrastructure/queue/queue";
 import { processPublication } from "../src/features/postvera/server/publishing-service";
 import { loadDbState, persistDbState } from "../src/features/postvera/server/service";
+import { executeDueAccountDeletions } from "../src/features/postvera/server/account-deletion-service";
 
 /**
  * Postvera worker. Run separately from the web app:
@@ -119,12 +120,20 @@ async function main() {
     return { ok: true };
   });
   await queue.schedule(OUTBOX_QUEUE, "* * * * *", {}, { key: "outbox-dispatch" });
+  // Account deletions past their grace period execute here, on the same
+  // 30-second sweep as publishing (see data-retention-and-deletion.md).
+  await executeDueAccountDeletions().catch((error: Error) =>
+    console.error("executeDueAccountDeletions failed", error.message),
+  );
   // Drain anything already due at startup instead of waiting for the timers.
   await dispatchOutbox().catch((error: Error) => console.error("dispatchOutbox failed", error.message));
   await enqueueDue().catch((error: Error) => console.error("enqueueDue failed", error.message));
   const timer = setInterval(() => {
     dispatchOutbox().catch((error: Error) => console.error("dispatchOutbox failed", error.message));
     enqueueDue().catch((error: Error) => console.error("enqueueDue failed", error.message));
+    executeDueAccountDeletions().catch((error: Error) =>
+      console.error("executeDueAccountDeletions failed", error.message),
+    );
   }, 30_000);
   console.info("Postvera worker started");
   let stopping = false;
